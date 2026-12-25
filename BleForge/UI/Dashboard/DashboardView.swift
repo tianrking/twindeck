@@ -3,7 +3,9 @@ import SwiftUI
 public struct DashboardView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
+    @ObservedObject private var store = StoreManager.shared
     @State private var showGuideSheet = false
+    @State private var showPaywall = false
     @State private var show3DTwin = true
 
     public var body: some View {
@@ -44,13 +46,22 @@ public struct DashboardView: View {
             .sheet(isPresented: $showGuideSheet) {
                 SettingsAndGuideSheet(coordinator: coordinator)
             }
+            .sheet(isPresented: $showPaywall) {
+                ProPaywallSheet()
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 12) {
                         Button {
                             showGuideSheet = true
                         } label: {
-                            Image(systemName: "info.circle")
+                            Image(systemName: "gearshape.fill")
+                        }
+                        Button {
+                            showPaywall = true
+                        } label: {
+                            Image(systemName: store.isPro ? "crown.fill" : "crown")
+                                .foregroundStyle(store.isPro ? ForgeTheme.warning : .secondary)
                         }
                         if coordinator.activePackage.manifest.model3D != nil {
                             Button {

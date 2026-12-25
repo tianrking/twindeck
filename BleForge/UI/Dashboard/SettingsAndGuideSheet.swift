@@ -3,12 +3,48 @@ import SwiftUI
 public struct SettingsAndGuideSheet: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
+    @ObservedObject private var store = StoreManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var copiedCommand: String?
+    @State private var showPaywall = false
 
     public var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button {
+                        showPaywall = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image("TwinDeckLogo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(store.isPro ? L10n.t("settings.pro_active") : L10n.t("settings.pro_banner_title"))
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(.primary)
+                                    if store.isPro {
+                                        Image(systemName: "checkmark.seal.fill")
+                                            .foregroundStyle(ForgeTheme.success)
+                                    }
+                                }
+                                Text(L10n.t("settings.pro_subtitle"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
                 Section(L10n.t("lang.title")) {
                     Picker(L10n.t("lang.title"), selection: $l10n.selectedLanguage) {
                         ForEach(AppLanguage.allCases) { lang in
@@ -113,6 +149,9 @@ public struct SettingsAndGuideSheet: View {
             }
             .navigationTitle(L10n.t("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showPaywall) {
+                ProPaywallSheet()
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("settings.done")) { dismiss() }
