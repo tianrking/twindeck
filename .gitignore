@@ -14,8 +14,10 @@ build/
 
 # Go CLI
 tools/bleforge-cli/bleforge
+tools/bleforge-cli/twindeck
 tools/bleforge-cli/dist/
 
 # Temp / artifacts
 *.blepkg.tmp
+*.tdpkg.tmp
 *.log
