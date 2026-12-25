@@ -589,7 +589,7 @@ public final class AppCoordinator: ObservableObject {
                 liveJointAngles.removeAll()
                 chartSeries.removeAll()
                 selectedPageID = package.manifest.pages.first?.id ?? ""
-                for j in package.manifest.allJointSpecs() {
+                for j in package.effectiveJointSpecs() {
                     let def = j.defaultValue ?? 0
                     liveJointAngles[j.id] = def
                 }

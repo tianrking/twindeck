@@ -30,9 +30,10 @@ public enum HubSearchProvider: String, CaseIterable, Identifiable {
 
 /// Offline-map-style Robot Model Hub supporting:
 /// 1. 20 verified one-tap downloadable NVIDIA/HuggingFace/Unitree/AgileX/Booster/Kinova/DeepMind robots;
-/// 2. Live online search across thousands of HuggingFace Hub (models & datasets) and GitHub URDF repos;
-/// 3. Automatic URDF parsing + `package://` mesh tree resolution + parallel STL/OBJ downloading;
-/// 4. Persistent offline `.tdpkg` cache + custom user GitHub/HuggingFace/URL/JSON-index sources.
+/// 2. Zero-API-rate-limit multi-mirror CDN download (jsDelivr CDN -> GitHub Raw -> mirror failover);
+/// 3. Live online search across thousands of HuggingFace Hub (auto-failover huggingface.co <-> hf-mirror.com) and GitHub URDF repos;
+/// 4. Automatic URDF parsing + `package://` & `.dae->.stl/.obj` mesh resolution + parallel STL/OBJ downloading;
+/// 5. Persistent offline cache + custom user GitHub/HuggingFace/URL/JSON-index sources.
 @MainActor
 public final class RobotModelHub: ObservableObject {
     public static let shared = RobotModelHub()
@@ -49,11 +50,12 @@ public final class RobotModelHub: ObservableObject {
 
     private let session: URLSession
     private var githubTreeCache: [String: [String]] = [:]
+    private var preferredHFBase: String = "https://huggingface.co"
 
     public init() {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 18
-        cfg.timeoutIntervalForResource = 90
+        cfg.timeoutIntervalForRequest = 10
+        cfg.timeoutIntervalForResource = 60
         cfg.httpAdditionalHeaders = ["User-Agent": "TwinDeck-iOS-RobotHub/1.1"]
         self.session = URLSession(configuration: cfg)
         loadCustomEntries()
@@ -101,7 +103,7 @@ public final class RobotModelHub: ObservableObject {
         return list
     }
 
-    // MARK: - Live Community Search (HuggingFace + GitHub)
+    // MARK: - Live Community Search (HuggingFace with hf-mirror Failover + GitHub)
 
     public func searchHuggingFace(query: String) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lerobot" : query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,67 +111,81 @@ public final class RobotModelHub: ObservableObject {
         lastError = nil
         defer { isSearchingOnline = false }
 
-        do {
-            let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-            async let modelsData = fetchData(urlString: "https://huggingface.co/api/models?search=\(encoded)&limit=20&sort=downloads&direction=-1")
-            async let datasetsData = fetchData(urlString: "https://huggingface.co/api/datasets?search=\(encoded)&limit=16&sort=downloads&direction=-1")
+        let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+        let hosts = preferredHFBase == "https://hf-mirror.com"
+            ? ["https://hf-mirror.com", "https://huggingface.co"]
+            : ["https://huggingface.co", "https://hf-mirror.com"]
 
-            var parsed: [HubRobotEntry] = []
+        var parsed: [HubRobotEntry] = []
+        var lastErr: Error?
 
-            if let mData = try? await modelsData,
-               let arr = try? JSONSerialization.jsonObject(with: mData) as? [[String: Any]] {
-                for item in arr {
-                    guard let repoID = item["id"] as? String else { continue }
-                    let downloads = item["downloads"] as? Int ?? 0
-                    let tags = item["tags"] as? [String] ?? []
-                    let author = repoID.split(separator: "/").first.map(String.init) ?? "HuggingFace"
-                    parsed.append(HubRobotEntry(
-                        id: "hf-model-\(repoID)",
-                        name: repoID,
-                        organization: "HuggingFace · \(author)",
-                        category: inferCategory(from: repoID, tags: tags),
-                        summary: "HuggingFace 社区模型（下载量 \(formatCount(downloads))）· 自动检测 URDF/STL 或匹配对应开源机器人本体",
-                        sourceKind: .huggingFace,
-                        repoType: .hfModel,
-                        repoID: repoID,
-                        branch: "main",
-                        dofHint: inferDOFHint(from: repoID, tags: tags),
-                        estimatedSizeMB: 3.0,
-                        starsOrDownloads: downloads,
-                        tags: Array(tags.prefix(5))
-                    ))
+        for host in hosts {
+            do {
+                let modelsData = try await fetchData(urlString: "\(host)/api/models?search=\(encoded)&limit=20&sort=downloads&direction=-1", timeout: 7)
+                let datasetsData = try? await fetchData(urlString: "\(host)/api/datasets?search=\(encoded)&limit=16&sort=downloads&direction=-1", timeout: 7)
+
+                preferredHFBase = host
+
+                if let arr = try? JSONSerialization.jsonObject(with: modelsData) as? [[String: Any]] {
+                    for item in arr {
+                        guard let repoID = item["id"] as? String else { continue }
+                        let downloads = item["downloads"] as? Int ?? 0
+                        let tags = item["tags"] as? [String] ?? []
+                        let author = repoID.split(separator: "/").first.map(String.init) ?? "HuggingFace"
+                        parsed.append(HubRobotEntry(
+                            id: "hf-model-\(repoID)",
+                            name: repoID,
+                            organization: "HuggingFace · \(author)",
+                            category: inferCategory(from: repoID, tags: tags),
+                            summary: "HuggingFace 社区模型（下载量 \(formatCount(downloads))）· 自动提取 URDF/STL 或关联对应开源本体控制",
+                            sourceKind: .huggingFace,
+                            repoType: .hfModel,
+                            repoID: repoID,
+                            branch: "main",
+                            dofHint: inferDOFHint(from: repoID, tags: tags),
+                            estimatedSizeMB: 3.0,
+                            starsOrDownloads: downloads,
+                            tags: Array(tags.prefix(5))
+                        ))
+                    }
                 }
-            }
 
-            if let dData = try? await datasetsData,
-               let arr = try? JSONSerialization.jsonObject(with: dData) as? [[String: Any]] {
-                for item in arr {
-                    guard let repoID = item["id"] as? String else { continue }
-                    let downloads = item["downloads"] as? Int ?? 0
-                    let tags = item["tags"] as? [String] ?? []
-                    let author = repoID.split(separator: "/").first.map(String.init) ?? "HuggingFace"
-                    parsed.append(HubRobotEntry(
-                        id: "hf-dataset-\(repoID)",
-                        name: repoID,
-                        organization: "HF Dataset · \(author)",
-                        category: inferCategory(from: repoID, tags: tags),
-                        summary: "HuggingFace 具身数据集（下载量 \(formatCount(downloads))）· 自动提取 URDF 或匹配对应仿真机器人本体控制",
-                        sourceKind: .huggingFace,
-                        repoType: .hfDataset,
-                        repoID: repoID,
-                        branch: "main",
-                        dofHint: inferDOFHint(from: repoID, tags: tags),
-                        estimatedSizeMB: 3.0,
-                        starsOrDownloads: downloads,
-                        tags: Array(tags.prefix(5))
-                    ))
+                if let dData = datasetsData,
+                   let arr = try? JSONSerialization.jsonObject(with: dData) as? [[String: Any]] {
+                    for item in arr {
+                        guard let repoID = item["id"] as? String else { continue }
+                        let downloads = item["downloads"] as? Int ?? 0
+                        let tags = item["tags"] as? [String] ?? []
+                        let author = repoID.split(separator: "/").first.map(String.init) ?? "HuggingFace"
+                        parsed.append(HubRobotEntry(
+                            id: "hf-dataset-\(repoID)",
+                            name: repoID,
+                            organization: "HF Dataset · \(author)",
+                            category: inferCategory(from: repoID, tags: tags),
+                            summary: "HuggingFace 具身数据集（下载量 \(formatCount(downloads))）· 自动匹配真实 URDF+STL 本体控制",
+                            sourceKind: .huggingFace,
+                            repoType: .hfDataset,
+                            repoID: repoID,
+                            branch: "main",
+                            dofHint: inferDOFHint(from: repoID, tags: tags),
+                            estimatedSizeMB: 3.0,
+                            starsOrDownloads: downloads,
+                            tags: Array(tags.prefix(5))
+                        ))
+                    }
                 }
+                break
+            } catch {
+                lastErr = error
+                continue
             }
+        }
 
-            self.huggingFaceResults = parsed
-            if parsed.isEmpty {
-                self.lastError = "HuggingFace 未找到匹配「\(q)」的仓库，试试搜索 lerobot / nvidia / urdf / unitree / so101"
-            }
+        self.huggingFaceResults = parsed
+        if parsed.isEmpty {
+            self.lastError = lastErr != nil
+                ? "HuggingFace / 镜像连接超时（\(lastErr!.localizedDescription)），请检查网络或直接在「精选库」一键下载"
+                : "HuggingFace 未找到匹配「\(q)」的仓库，试试搜索 lerobot / nvidia / urdf / unitree / so101"
         }
     }
 
@@ -182,10 +198,10 @@ public final class RobotModelHub: ObservableObject {
 
         do {
             let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "urdf"
-            let data = try await fetchData(urlString: "https://api.github.com/search/repositories?q=\(encoded)&sort=stars&per_page=25")
+            let data = try await fetchData(urlString: "https://api.github.com/search/repositories?q=\(encoded)&sort=stars&per_page=25", timeout: 9)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let items = json["items"] as? [[String: Any]] else {
-                self.lastError = "GitHub API 返回格式异常"
+                self.lastError = "GitHub 搜索暂时受限，请直接用「精选库」或点右上角「+ 添加源」输入仓库名"
                 return
             }
 
@@ -215,14 +231,14 @@ public final class RobotModelHub: ObservableObject {
             }
             self.githubResults = list
         } catch {
-            self.lastError = "GitHub 搜索失败: \(error.localizedDescription)"
+            self.lastError = "GitHub 搜索受限（\(error.localizedDescription)）。精选库全部走免限流 CDN 直连，可直接一键下载！"
         }
     }
 
     // MARK: - Map-Style Offline Download & Auto-Assembly Pipeline
 
     public func downloadAndInstall(_ entry: HubRobotEntry, coordinator: AppCoordinator) async {
-        downloadStates[entry.id] = .downloading(progress: 0.06, stage: "正在连接社区源…")
+        downloadStates[entry.id] = .downloading(progress: 0.06, stage: "正在连接高速节点…")
         lastError = nil
 
         do {
@@ -236,7 +252,7 @@ public final class RobotModelHub: ObservableObject {
                 pkg = try await downloadFromHuggingFace(entry)
             }
 
-            downloadStates[entry.id] = .downloading(progress: 0.96, stage: "正在保存离线模型包…")
+            downloadStates[entry.id] = .downloading(progress: 0.96, stage: "正在写入离线缓存…")
             try coordinator.saveAndRegisterHubPackage(pkg)
 
             let assetBytes = pkg.assets?.values.reduce(0) { $0 + $1.count } ?? 0
@@ -249,7 +265,7 @@ public final class RobotModelHub: ObservableObject {
             ForgeHaptics.notify(.success)
         } catch {
             downloadStates[entry.id] = .failed(error.localizedDescription)
-            lastError = error.localizedDescription
+            lastError = "下载「\(entry.name)」失败: \(error.localizedDescription)"
             ForgeHaptics.notify(.error)
         }
     }
@@ -292,6 +308,8 @@ public final class RobotModelHub: ObservableObject {
         let clean = repoID
             .replacingOccurrences(of: "https://huggingface.co/datasets/", with: "")
             .replacingOccurrences(of: "https://huggingface.co/", with: "")
+            .replacingOccurrences(of: "https://hf-mirror.com/datasets/", with: "")
+            .replacingOccurrences(of: "https://hf-mirror.com/", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         guard clean.contains("/") else { return }
         let entry = HubRobotEntry(
@@ -334,9 +352,8 @@ public final class RobotModelHub: ObservableObject {
         upsertCustomEntry(entry)
     }
 
-    /// Subscribe to a custom remote JSON catalog index (an array of HubRobotEntry JSON objects).
     public func importCustomCatalogIndex(urlString: String) async throws -> Int {
-        let data = try await fetchData(urlString: urlString.trimmingCharacters(in: .whitespacesAndNewlines))
+        let data = try await fetchData(urlString: urlString.trimmingCharacters(in: .whitespacesAndNewlines), timeout: 12)
         let decoded = try JSONDecoder().decode([HubRobotEntry].self, from: data)
         for var item in decoded {
             item.isUserAdded = true
@@ -371,14 +388,14 @@ public final class RobotModelHub: ObservableObject {
         }
     }
 
-    // MARK: - Download Implementations
+    // MARK: - Download Implementations (Zero-Rate-Limit CDN First!)
 
     private func downloadDirectURL(_ entry: HubRobotEntry) async throws -> ProfilePackage {
         guard let urlStr = entry.directURL else {
             throw NSError(domain: "TwinDeckHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效的直连 URL"])
         }
         downloadStates[entry.id] = .downloading(progress: 0.35, stage: "正在下载文件…")
-        let data = try await fetchData(urlString: urlStr)
+        let data = try await fetchData(urlString: urlStr, timeout: 15)
 
         if urlStr.lowercased().hasSuffix(".tdpkg") || urlStr.lowercased().hasSuffix(".blepkg") || GzipCodec.isGzipped(data) {
             var pkg = try ProfilePackage.decodeBinary(data, overrideSource: .file)
@@ -393,22 +410,26 @@ public final class RobotModelHub: ObservableObject {
         return buildControllablePackage(entry: entry, urdfXML: xml, rig: rig, assets: [:])
     }
 
-    private func downloadFromGitHub(_ entry: HubRobotEntry) async throws -> ProfilePackage {
-        downloadStates[entry.id] = .downloading(progress: 0.12, stage: "索引仓库文件树…")
-        let treePaths = try await fetchGitHubTree(repoID: entry.repoID, branch: entry.branch)
-
+    /// Downloads URDF + STL/OBJ directly via jsDelivr CDN / GitHub Raw mirrors WITHOUT requiring rate-limited `api.github.com`
+    /// whenever `entry.urdfPath` is known. Only calls `api.github.com` tree API when `urdfPath` must be auto-discovered.
+    public func downloadFromGitHub(_ entry: HubRobotEntry) async throws -> ProfilePackage {
         let resolvedURDFPath: String
+        var optionalTreePaths: [String] = []
+
         if let explicit = entry.urdfPath, !explicit.isEmpty {
             resolvedURDFPath = explicit
-        } else if let found = pickBestURDFPath(from: treePaths) {
-            resolvedURDFPath = found
         } else {
-            throw NSError(domain: "TwinDeckHub", code: -2, userInfo: [NSLocalizedDescriptionKey: "仓库 \(entry.repoID) 中未发现 .urdf 文件，请检查仓库或手动指定 URDF 路径"])
+            downloadStates[entry.id] = .downloading(progress: 0.12, stage: "扫描仓库 URDF 列表…")
+            optionalTreePaths = (try? await fetchGitHubTree(repoID: entry.repoID, branch: entry.branch)) ?? []
+            if let found = pickBestURDFPath(from: optionalTreePaths) {
+                resolvedURDFPath = found
+            } else {
+                throw NSError(domain: "TwinDeckHub", code: -2, userInfo: [NSLocalizedDescriptionKey: "仓库 \(entry.repoID) 中未发现 .urdf 文件（或 GitHub API 临时限流），可点「+ 添加源」手动填写 .urdf 路径"])
+            }
         }
 
-        downloadStates[entry.id] = .downloading(progress: 0.25, stage: "下载 URDF 描述文件…")
-        let rawURDFURL = githubRawURL(repoID: entry.repoID, branch: entry.branch, path: resolvedURDFPath)
-        let urdfData = try await fetchData(urlString: rawURDFURL)
+        downloadStates[entry.id] = .downloading(progress: 0.22, stage: "下载 URDF 描述文件…")
+        let urdfData = try await fetchGitHubFileMultiMirror(repoID: entry.repoID, branch: entry.branch, path: resolvedURDFPath)
         guard let urdfXML = String(data: urdfData, encoding: .utf8) else {
             throw URDFParseError.invalidUTF8
         }
@@ -417,41 +438,72 @@ public final class RobotModelHub: ObservableObject {
         let neededMeshes = rig.referencedMeshPaths()
         let urdfDir = (resolvedURDFPath as NSString).deletingLastPathComponent
 
-        let resolvedMeshMap = resolveMeshPaths(needed: neededMeshes, urdfDir: urdfDir, repoPaths: treePaths)
-        let assets = await downloadMeshesConcurrently(
-            entryID: entry.id,
-            meshURLMap: resolvedMeshMap.mapValues { githubRawURL(repoID: entry.repoID, branch: entry.branch, path: $0) }
-        )
+        let assets: [String: Data]
+        if !optionalTreePaths.isEmpty {
+            let resolvedMap = resolveMeshPaths(needed: neededMeshes, urdfDir: urdfDir, repoPaths: optionalTreePaths)
+            assets = await downloadGitHubMeshesMultiMirror(
+                entryID: entry.id,
+                repoID: entry.repoID,
+                branch: entry.branch,
+                candidateListByKey: resolvedMap.mapValues { [$0] }
+            )
+        } else {
+            // Deterministic zero-API-call resolution (fast & immune to GitHub 60/hr rate limit!)
+            var candMap: [String: [String]] = [:]
+            for raw in neededMeshes {
+                let key = (raw as NSString).lastPathComponent
+                let candidates = buildDirectMeshCandidates(rawMesh: raw, urdfPath: resolvedURDFPath)
+                if !candidates.isEmpty {
+                    candMap[key] = candidates
+                }
+            }
+            assets = await downloadGitHubMeshesMultiMirror(
+                entryID: entry.id,
+                repoID: entry.repoID,
+                branch: entry.branch,
+                candidateListByKey: candMap
+            )
+        }
 
         return buildControllablePackage(entry: entry, urdfXML: urdfXML, rig: rig, assets: assets)
     }
 
     private func downloadFromHuggingFace(_ entry: HubRobotEntry) async throws -> ProfilePackage {
-        downloadStates[entry.id] = .downloading(progress: 0.12, stage: "检索 HuggingFace 仓库文件…")
+        downloadStates[entry.id] = .downloading(progress: 0.14, stage: "检索 HuggingFace 仓库文件…")
         let apiKind = (entry.repoType == .hfDataset) ? "datasets" : "models"
-        let treeURL = "https://huggingface.co/api/\(apiKind)/\(entry.repoID)/tree/\(entry.branch)?recursive=true"
+        let hosts = preferredHFBase == "https://hf-mirror.com"
+            ? ["https://hf-mirror.com", "https://huggingface.co"]
+            : ["https://huggingface.co", "https://hf-mirror.com"]
 
         var hfPaths: [String] = []
-        if let data = try? await fetchData(urlString: treeURL),
-           let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            hfPaths = items.compactMap { $0["path"] as? String }
+        var activeHost = preferredHFBase
+
+        for host in hosts {
+            let treeURL = "\(host)/api/\(apiKind)/\(entry.repoID)/tree/\(entry.branch)?recursive=true"
+            if let data = try? await fetchData(urlString: treeURL, timeout: 6),
+               let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                hfPaths = items.compactMap { $0["path"] as? String }
+                activeHost = host
+                preferredHFBase = host
+                break
+            }
         }
 
-        // 1. If the HuggingFace repo directly hosts a .urdf file, download URDF + STL/OBJ straight from HuggingFace!
+        // 1. If the HuggingFace repo directly hosts a .urdf file, download URDF + STL/OBJ straight from HuggingFace/mirror!
         if let urdfPath = entry.urdfPath ?? pickBestURDFPath(from: hfPaths) {
             downloadStates[entry.id] = .downloading(progress: 0.28, stage: "下载 HuggingFace URDF…")
             let resolvePrefix = (entry.repoType == .hfDataset)
-                ? "https://huggingface.co/datasets/\(entry.repoID)/resolve/\(entry.branch)/"
-                : "https://huggingface.co/\(entry.repoID)/resolve/\(entry.branch)/"
+                ? "\(activeHost)/datasets/\(entry.repoID)/resolve/\(entry.branch)/"
+                : "\(activeHost)/\(entry.repoID)/resolve/\(entry.branch)/"
 
-            let urdfData = try await fetchData(urlString: resolvePrefix + encodePath(urdfPath))
+            let urdfData = try await fetchData(urlString: resolvePrefix + encodePath(urdfPath), timeout: 10)
             guard let urdfXML = String(data: urdfData, encoding: .utf8) else {
                 throw URDFParseError.invalidUTF8
             }
             let rig = try URDFParser.parse(xmlString: urdfXML)
             let urdfDir = (urdfPath as NSString).deletingLastPathComponent
             let resolvedMeshMap = resolveMeshPaths(needed: rig.referencedMeshPaths(), urdfDir: urdfDir, repoPaths: hfPaths)
-            let assets = await downloadMeshesConcurrently(
+            let assets = await downloadDirectURLMeshesConcurrently(
                 entryID: entry.id,
                 meshURLMap: resolvedMeshMap.mapValues { resolvePrefix + encodePath($0) }
             )
@@ -463,18 +515,15 @@ public final class RobotModelHub: ObservableObject {
         return try await buildEmbodimentMatchedPackage(for: entry)
     }
 
-    /// Maps HuggingFace NVIDIA GR00T / LeRobot policy & dataset repos to their canonical real open-source URDF+STL twin.
     private func buildEmbodimentMatchedPackage(for entry: HubRobotEntry) async throws -> ProfilePackage {
         let hay = (entry.repoID + " " + entry.name + " " + entry.tags.joined(separator: " ")).lowercased()
 
-        // If it matches one of our verified GitHub URDF+STL embodiments, download the real URDF+STL live!
         if hay.contains("so101") || hay.contains("so-101") || hay.contains("so_101") {
             if let so101 = featuredEntries.first(where: { $0.id == "lerobot-so101" }) {
                 var cloned = so101
                 cloned.id = entry.id
                 cloned.name = entry.name
                 cloned.organization = entry.organization
-                cloned.summary = "已自动关联 SO-101 真实 URDF+STL 本体 · 来源 \(entry.repoID)"
                 return try await downloadFromGitHub(cloned)
             }
         }
@@ -484,7 +533,6 @@ public final class RobotModelHub: ObservableObject {
                 cloned.id = entry.id
                 cloned.name = entry.name
                 cloned.organization = entry.organization
-                cloned.summary = "已自动关联 LeRobot SO-100 真实 URDF+STL 本体 · 来源 \(entry.repoID)"
                 return try await downloadFromGitHub(cloned)
             }
         }
@@ -516,7 +564,6 @@ public final class RobotModelHub: ObservableObject {
             }
         }
 
-        // Otherwise pair with our high-precision bundled official STL twin (Unitree G1/GR00T, Franka, Go2, UR10e)
         var basePkg: ProfilePackage
         if hay.contains("groot") || hay.contains("gr00t") || hay.contains("humanoid") || hay.contains("g1") || hay.contains("gr1") {
             basePkg = NvidiaRobotTemplates.grootUnitreeG1Humanoid()
@@ -541,30 +588,138 @@ public final class RobotModelHub: ObservableObject {
         return basePkg
     }
 
-    // MARK: - Parallel Mesh Download & Path Resolution
+    // MARK: - Zero-API-Limit Multi-Mirror Mesh Downloading & Resolution
 
-    private func downloadMeshesConcurrently(entryID: String, meshURLMap: [String: String]) async -> [String: Data] {
-        let pairs = Array(meshURLMap.prefix(36)) // Safety cap for mobile RAM
+    /// Builds ordered candidate GitHub repo paths for a URDF `<mesh filename="..."/>` without needing `api.github.com`.
+    public nonisolated func buildDirectMeshCandidates(rawMesh: String, urdfPath: String) -> [String] {
+        let urdfDir = (urdfPath as NSString).deletingLastPathComponent
+        let pkgRoot: String = ((urdfDir as NSString).lastPathComponent.lowercased() == "urdf")
+            ? (urdfDir as NSString).deletingLastPathComponent
+            : urdfDir
+
+        let cleanRaw = rawMesh.replacingOccurrences(of: "file://", with: "")
+        let rawBase = (cleanRaw as NSString).lastPathComponent
+
+        var baseCandidates: [String] = []
+        if cleanRaw.hasPrefix("package://") {
+            let afterPkg = String(cleanRaw.dropFirst("package://".count))
+            let parts = afterPkg.split(separator: "/", maxSplits: 1).map(String.init)
+            let subPath = parts.count > 1 ? parts[1] : afterPkg
+            if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(subPath)")) }
+            baseCandidates.append(normalizeRelPath(afterPkg))
+            if !urdfDir.isEmpty { baseCandidates.append(normalizeRelPath("\(urdfDir)/\(subPath)")) }
+            if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/meshes/\(rawBase)")) }
+        } else {
+            if !urdfDir.isEmpty { baseCandidates.append(normalizeRelPath("\(urdfDir)/\(cleanRaw)")) }
+            if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(cleanRaw)")) }
+            if !urdfDir.isEmpty {
+                baseCandidates.append(normalizeRelPath("\(urdfDir)/assets/\(rawBase)"))
+                baseCandidates.append(normalizeRelPath("\(urdfDir)/meshes/\(rawBase)"))
+            }
+            if baseCandidates.isEmpty { baseCandidates.append(normalizeRelPath(cleanRaw)) }
+        }
+
+        var expanded: [String] = []
+        var seen = Set<String>()
+        func add(_ p: String) {
+            guard !p.isEmpty, seen.insert(p).inserted else { return }
+            expanded.append(p)
+        }
+
+        for cand in baseCandidates {
+            let ns = cand as NSString
+            let ext = ns.pathExtension
+            let stem = ns.deletingPathExtension
+            if ext.lowercased() == "dae" {
+                add("\(stem).stl")
+                add("\(stem).STL")
+                add("\(stem).obj")
+                add("\(stem).OBJ")
+            } else {
+                add(cand)
+                if ext == "stl" { add("\(stem).STL") }
+                else if ext == "STL" { add("\(stem).stl") }
+                else if ext == "obj" { add("\(stem).OBJ") }
+                else if ext == "OBJ" { add("\(stem).obj") }
+            }
+        }
+        return expanded
+    }
+
+    private func downloadGitHubMeshesMultiMirror(
+        entryID: String,
+        repoID: String,
+        branch: String,
+        candidateListByKey: [String: [String]]
+    ) async -> [String: Data] {
+        let items = Array(candidateListByKey.prefix(36))
+        guard !items.isEmpty else { return [:] }
+
+        var results: [String: Data] = [:]
+        var completed = 0
+        var totalBytes = 0
+        let maxTotalBytes = 26 * 1024 * 1024
+
+        await withTaskGroup(of: (String, String?, Data?).self) { group in
+            for (origKey, candidates) in items {
+                group.addTask { [session] in
+                    for candPath in candidates.prefix(5) {
+                        let urls = Self.githubMirrorURLs(repoID: repoID, branch: branch, path: candPath)
+                        for urlStr in urls {
+                            guard let url = URL(string: urlStr) else { continue }
+                            var req = URLRequest(url: url)
+                            req.timeoutInterval = 8
+                            if let (data, resp) = try? await session.data(for: req),
+                               let http = resp as? HTTPURLResponse,
+                               (200..<300).contains(http.statusCode),
+                               data.count >= 64 {
+                                let resolvedName = (candPath as NSString).lastPathComponent
+                                return (origKey, resolvedName, data)
+                            }
+                        }
+                    }
+                    return (origKey, nil, nil)
+                }
+            }
+
+            for await (origKey, resolvedName, data) in group {
+                completed += 1
+                if let data, let resolvedName, totalBytes + data.count <= maxTotalBytes {
+                    results[resolvedName] = data
+                    totalBytes += data.count
+                }
+                let progress = 0.25 + 0.68 * (Double(completed) / Double(items.count))
+                downloadStates[entryID] = .downloading(
+                    progress: progress,
+                    stage: "下载 3D 网格 \(completed)/\(items.count) (\(resolvedName ?? origKey))"
+                )
+            }
+        }
+        return results
+    }
+
+    private func downloadDirectURLMeshesConcurrently(entryID: String, meshURLMap: [String: String]) async -> [String: Data] {
+        let pairs = Array(meshURLMap.prefix(36))
         guard !pairs.isEmpty else { return [:] }
 
         var results: [String: Data] = [:]
         var completed = 0
         var totalBytes = 0
-        let maxTotalBytes = 26 * 1024 * 1024 // 26 MB cap per downloaded offline robot
+        let maxTotalBytes = 26 * 1024 * 1024
 
         await withTaskGroup(of: (String, Data?).self) { group in
             for (assetKey, urlStr) in pairs {
                 group.addTask { [session] in
                     guard let url = URL(string: urlStr) else { return (assetKey, nil) }
-                    do {
-                        let (data, resp) = try await session.data(from: url)
-                        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                            return (assetKey, nil)
-                        }
+                    var req = URLRequest(url: url)
+                    req.timeoutInterval = 9
+                    if let (data, resp) = try? await session.data(for: req),
+                       let http = resp as? HTTPURLResponse,
+                       (200..<300).contains(http.statusCode),
+                       data.count >= 64 {
                         return (assetKey, data)
-                    } catch {
-                        return (assetKey, nil)
                     }
+                    return (assetKey, nil)
                 }
             }
 
@@ -584,8 +739,6 @@ public final class RobotModelHub: ObservableObject {
         return results
     }
 
-    /// Resolves URDF `<mesh filename="..."/>` (including `package://pkg/meshes/x.stl`, `../meshes/x.obj`, or `.dae` -> `.stl`/`.obj` stem fallback)
-    /// against all file paths in the remote GitHub or HuggingFace repository.
     public nonisolated func resolveMeshPaths(needed: [String], urdfDir: String, repoPaths: [String]) -> [String: String] {
         let supportedExts: Set<String> = ["stl", "obj"]
         let meshRepoPaths = repoPaths.filter { p in
@@ -615,7 +768,6 @@ public final class RobotModelHub: ObservableObject {
             let lowerBase = base.lowercased()
             let lowerStem = (lowerBase as NSString).deletingPathExtension
 
-            // 1. Try relative to urdfDir
             if !urdfDir.isEmpty {
                 let rel = normalizeRelPath(urdfDir + "/" + cleaned)
                 if let hit = byLowerPath[rel.lowercased()] {
@@ -623,18 +775,15 @@ public final class RobotModelHub: ObservableObject {
                     continue
                 }
             }
-            // 2. Try exact suffix match in repo
             if let hit = meshRepoPaths.first(where: { $0.lowercased().hasSuffix(cleaned.lowercased()) }) {
                 out[(hit as NSString).lastPathComponent] = hit
                 continue
             }
-            // 3. Try basename match (prefer paths near urdfDir)
             if let candidates = byLowerBase[lowerBase], !candidates.isEmpty {
                 let best = pickClosestPath(candidates: candidates, near: urdfDir)
                 out[(best as NSString).lastPathComponent] = best
                 continue
             }
-            // 4. Stem fallback (e.g. URDF references link1.dae while repo has link1.stl or link1.obj)
             if let candidates = byLowerStem[lowerStem], !candidates.isEmpty {
                 let best = pickClosestPath(candidates: candidates, near: urdfDir)
                 out[(best as NSString).lastPathComponent] = best
@@ -724,7 +873,6 @@ public final class RobotModelHub: ObservableObject {
             ]
         )
 
-        // Built-in safe local Lua encoder (no remote code execution!)
         let lua = """
         function encode(action, value, state)
           if action == "set_joint" and type(value) == "table" then
@@ -757,14 +905,36 @@ public final class RobotModelHub: ObservableObject {
         )
     }
 
-    // MARK: - Network Helpers
+    // MARK: - Network Helpers (Multi-Mirror Failover)
+
+    private nonisolated static func githubMirrorURLs(repoID: String, branch: String, path: String) -> [String] {
+        let encoded = encodePathStatic(path)
+        return [
+            "https://cdn.jsdelivr.net/gh/\(repoID)@\(branch)/\(encoded)",
+            "https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encoded)",
+            "https://ghfast.top/https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encoded)"
+        ]
+    }
+
+    private func fetchGitHubFileMultiMirror(repoID: String, branch: String, path: String) async throws -> Data {
+        let urls = Self.githubMirrorURLs(repoID: repoID, branch: branch, path: path)
+        var lastErr: Error?
+        for u in urls {
+            do {
+                return try await fetchData(urlString: u, timeout: 9)
+            } catch {
+                lastErr = error
+            }
+        }
+        throw lastErr ?? NSError(domain: "TwinDeckHub", code: -3, userInfo: [NSLocalizedDescriptionKey: "无法从镜像下载 \(path)"])
+    }
 
     private func fetchGitHubTree(repoID: String, branch: String) async throws -> [String] {
         let key = "\(repoID)@\(branch)"
         if let cached = githubTreeCache[key] { return cached }
 
         let url = "https://api.github.com/repos/\(repoID)/git/trees/\(branch)?recursive=1"
-        let data = try await fetchData(urlString: url)
+        let data = try await fetchData(urlString: url, timeout: 9)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tree = json["tree"] as? [[String: Any]] else {
             return []
@@ -774,25 +944,27 @@ public final class RobotModelHub: ObservableObject {
         return paths
     }
 
-    private func fetchData(urlString: String) async throws -> Data {
+    private func fetchData(urlString: String, timeout: TimeInterval = 10) async throws -> Data {
         guard let url = URL(string: urlString) else {
             throw NSError(domain: "TwinDeckHub", code: -10, userInfo: [NSLocalizedDescriptionKey: "URL 格式无效: \(urlString)"])
         }
-        let (data, response) = try await session.data(from: url)
+        var req = URLRequest(url: url)
+        req.timeoutInterval = timeout
+        let (data, response) = try await session.data(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw NSError(domain: "TwinDeckHub", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) (\(url.host ?? ""))"])
         }
         return data
     }
 
-    private func githubRawURL(repoID: String, branch: String, path: String) -> String {
-        "https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encodePath(path))"
-    }
-
-    private func encodePath(_ path: String) -> String {
+    private nonisolated static func encodePathStatic(_ path: String) -> String {
         path.split(separator: "/")
             .map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
             .joined(separator: "/")
+    }
+
+    private func encodePath(_ path: String) -> String {
+        Self.encodePathStatic(path)
     }
 
     private func pickBestURDFPath(from paths: [String]) -> String? {

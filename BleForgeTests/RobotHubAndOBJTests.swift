@@ -57,4 +57,56 @@ final class RobotHubAndOBJTests: XCTestCase {
         }
         XCTAssertFalse(hub.customEntries.contains(where: { $0.repoID == "myorg/my-spider-urdf" }))
     }
+
+    @MainActor
+    func testDirectZeroAPIMeshCandidatesCoverROSAndRelativeAndDAE() {
+        let hub = RobotModelHub.shared
+        let so101 = hub.buildDirectMeshCandidates(
+            rawMesh: "assets/base_so101_v2.stl",
+            urdfPath: "Simulation/SO101/so101_new_calib.urdf"
+        )
+        XCTAssertEqual(so101.first, "Simulation/SO101/assets/base_so101_v2.stl")
+
+        let piper = hub.buildDirectMeshCandidates(
+            rawMesh: "package://piper_description/meshes/base_link.STL",
+            urdfPath: "src/piper_description/urdf/piper_description.urdf"
+        )
+        XCTAssertEqual(piper.first, "src/piper_description/meshes/base_link.STL")
+
+        let b2 = hub.buildDirectMeshCandidates(
+            rawMesh: "package://b2_description/meshes/base_link.dae",
+            urdfPath: "robots/b2_description/urdf/b2_description.urdf"
+        )
+        XCTAssertTrue(b2.contains("robots/b2_description/meshes/base_link.stl"))
+        XCTAssertTrue(b2.contains("robots/b2_description/meshes/base_link.STL"))
+    }
+
+    @MainActor
+    func testLiveDownloadSO101AndLoadInto3DWorkbench() async throws {
+        let hub = RobotModelHub.shared
+        let so101 = try XCTUnwrap(hub.featuredEntries.first(where: { $0.id == "lerobot-so101" }))
+        let pkg = try await hub.downloadFromGitHub(so101)
+
+        try ManifestValidator.validate(pkg.manifest)
+        let rigSpec = try XCTUnwrap(pkg.resolvedCustomRig())
+        XCTAssertGreaterThanOrEqual(rigSpec.links.count, 6)
+        XCTAssertGreaterThanOrEqual(pkg.effectiveJointSpecs().count, 5)
+        XCTAssertGreaterThanOrEqual(pkg.assets?.count ?? 0, 5, "Should download real SO-101 STL meshes via jsDelivr")
+
+        let sceneRig = Robot3DSceneRig(
+            modelType: .custom,
+            customRig: rigSpec,
+            assets: pkg.assets ?? [:],
+            rigSignature: pkg.rigSignature
+        )
+        XCTAssertGreaterThanOrEqual(sceneRig.jointNodes.count, 5)
+
+        let coordinator = AppCoordinator()
+        try coordinator.saveAndRegisterHubPackage(pkg)
+        let res = coordinator.applyHotReload(pkg, silentBanner: true, persist: false)
+        if case .failure(let err) = res {
+            XCTFail("Failed to activate downloaded SO-101: \(err)")
+        }
+        XCTAssertEqual(coordinator.activePackage.manifest.id, pkg.manifest.id)
+    }
 }

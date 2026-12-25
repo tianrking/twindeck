@@ -57,7 +57,7 @@ public final class ProfileStore {
 
         for dir in [localDirectory, iCloudDirectory].compactMap({ $0 }) {
             let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-            for url in files where url.pathExtension.lowercased() == "blepkg" || url.pathExtension.lowercased() == "json" {
+            for url in files where ["blepkg", "tdpkg", "json"].contains(url.pathExtension.lowercased()) {
                 if let data = try? Data(contentsOf: url),
                    let pkg = try? ProfilePackage.decodeBinary(data) {
                     if let existing = map[pkg.manifest.id] {

@@ -409,7 +409,7 @@ public struct RobotModelHubView: View {
 
                         Button {
                             if let pkg = coordinator.profiles.first(where: { $0.manifest.id == profileID }) {
-                                _ = coordinator.applyHotReload(pkg)
+                                _ = coordinator.applyHotReload(pkg, silentBanner: false, persist: false)
                                 ForgeHaptics.notify(.success)
                                 onOpenWorkbench()
                             }
