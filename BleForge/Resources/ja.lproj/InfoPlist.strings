@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "TwinDeck";
+"NSBluetoothAlwaysUsageDescription" = "TwinDeck は BLE ハードウェア、ロボット、PX4 フライトコントローラのスキャン・接続・デバッグのために Bluetooth を使用します。";
+"NSLocalNetworkUsageDescription" = "TwinDeck は PC からの LAN ホットリロード、Bonjour 検出、双方向 WebSocket BLE ブリッジ、MQTT/Relay 接続のためにローカルネットワークを使用します。";

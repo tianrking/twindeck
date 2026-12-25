@@ -8,10 +8,20 @@ public enum Scene3DInteractionMode: String, CaseIterable, Identifiable {
     case dragVehicle = "操控载具"
 
     public var id: String { rawValue }
+
+    public var localizedTitle: String {
+        switch self {
+        case .orbit: return L10n.t("scene3d.mode.orbit")
+        case .dragJoint: return L10n.t("scene3d.mode.drag_joint")
+        case .dragIK: return L10n.t("scene3d.mode.drag_ik")
+        case .dragVehicle: return L10n.t("scene3d.mode.drag_vehicle")
+        }
+    }
 }
 
 public struct Interactive3DViewportView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
     let modelType: Model3DType
     let jointSpecs: [JointAxisSpec]
     let jointAction: String
@@ -123,7 +133,7 @@ public struct Interactive3DViewportView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("退出全屏") { isExpandedFullscreen = false }
+                        Button(L10n.t("scene3d.fullscreen_done")) { isExpandedFullscreen = false }
                     }
                 }
             }
@@ -170,7 +180,7 @@ public struct Interactive3DViewportView: View {
             if availableModes.count > 1 {
                 Picker("交互模式", selection: $interactionMode) {
                     ForEach(availableModes) { m in
-                        Text(m.rawValue).tag(m)
+                        Text(m.localizedTitle).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)

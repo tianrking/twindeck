@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "TwinDeck";
+"NSBluetoothAlwaysUsageDescription" = "TwinDeck needs Bluetooth access to scan, connect, and debug BLE smart hardware, robotics, and PX4 flight controllers.";
+"NSLocalNetworkUsageDescription" = "TwinDeck needs Local Network access for LAN hot-reload pushes from PC, Bonjour discovery, bidirectional WebSocket BLE bridging, and local MQTT/Relay servers.";

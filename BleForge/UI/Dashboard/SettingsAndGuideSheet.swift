@@ -2,13 +2,23 @@ import SwiftUI
 
 public struct SettingsAndGuideSheet: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var copiedCommand: String?
 
     public var body: some View {
         NavigationStack {
             List {
-                Section("闭环联调命令速查（点击一键复制）") {
+                Section(L10n.t("lang.title")) {
+                    Picker(L10n.t("lang.title"), selection: $l10n.selectedLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.nativeDisplayName).tag(lang)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                }
+
+                Section(L10n.t("settings.cli_section")) {
                     commandRow(
                         title: "PC 保存即热重载配置到本机",
                         cmd: "bleforge watch ./samples/robot-chassis-lua --target \(coordinator.lanURLText)"
@@ -23,7 +33,7 @@ public struct SettingsAndGuideSheet: View {
                     )
                 }
 
-                Section("无物理硬件快速体验（内置仿真）") {
+                Section(L10n.t("settings.sim_section")) {
                     Text("无需外接开发板即可完整验证 Lua 5.4 / JS 编解码、12 套官方 STL 3D 数字孪生与运动学、多通道实时波形、硬件 BLE 自描述加载与 PC WebSocket 透传网关。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -71,7 +81,7 @@ public struct SettingsAndGuideSheet: View {
                     }
                 }
 
-                Section("本地沙盒与隐私说明 (App Store 合规)") {
+                Section(L10n.t("settings.compliance_section")) {
                     LabeledContent("定位", value: "本地 BLE 硬件开发者调试工具")
                     LabeledContent("脚本沙盒", value: "Lua 5.4 / JS 仅限本地纯数据编解码")
                     LabeledContent("网络边界", value: "仅连接用户主动配置的局域网/中继/MQTT")
@@ -81,7 +91,7 @@ public struct SettingsAndGuideSheet: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("关于") {
+                Section(L10n.t("settings.about_section")) {
                     HStack(spacing: 12) {
                         Image("TwinDeckLogo")
                             .resizable()
@@ -101,11 +111,11 @@ public struct SettingsAndGuideSheet: View {
                     LabeledContent("版本", value: "1.1.0")
                 }
             }
-            .navigationTitle("联调指南与合规")
+            .navigationTitle(L10n.t("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.t("settings.done")) { dismiss() }
                 }
             }
         }
@@ -123,7 +133,7 @@ public struct SettingsAndGuideSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                     Spacer()
-                    Text(copiedCommand == cmd ? "已复制" : "复制")
+                    Text(copiedCommand == cmd ? L10n.t("settings.copied") : L10n.t("settings.copy"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(copiedCommand == cmd ? ForgeTheme.success : ForgeTheme.accent)
                 }

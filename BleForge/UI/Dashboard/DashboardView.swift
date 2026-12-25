@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct DashboardView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showGuideSheet = false
     @State private var show3DTwin = true
 
@@ -38,7 +39,7 @@ public struct DashboardView: View {
                 .padding(.vertical, 12)
             }
             .background(ForgeTheme.surfaceBackground)
-            .navigationTitle("工作台")
+            .navigationTitle(L10n.t("tab.dashboard"))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showGuideSheet) {
                 SettingsAndGuideSheet(coordinator: coordinator)
@@ -87,7 +88,7 @@ public struct DashboardView: View {
                             }
                         }
                     } label: {
-                        Label("切换模型", systemImage: "square.stack.3d.up")
+                        Label(L10n.t("dashboard.switch_model"), systemImage: "square.stack.3d.up")
                     }
                 }
             }
@@ -140,7 +141,7 @@ public struct DashboardView: View {
                     .lineLimit(1)
                 Spacer()
                 if coordinator.connectionState.isConnected {
-                    Button("断开") {
+                    Button(L10n.t("dashboard.disconnect")) {
                         ForgeHaptics.light()
                         coordinator.disconnect()
                     }
@@ -181,27 +182,26 @@ public struct DashboardView: View {
     }
 
     private var recommendedMockDevice: (id: UUID, name: String, buttonTitle: String, supportsSelfDescribing: Bool) {
-        let prefix = coordinator.transportMode == .mock ? "快连" : "体验"
         switch coordinator.activePackage.manifest.model3D {
         case .multicopter, .fixedWing, .vtol, .helicopter, .rover, .usv, .uuv:
-            return (MockBLETransport.mockPX4ID, "BF-PX4-MAVLink (虚拟飞控)", "\(prefix)虚拟飞控", false)
+            return (MockBLETransport.mockPX4ID, "BF-PX4-MAVLink", L10n.t("dashboard.quick_px4"), false)
         case .arm6, .arm7:
-            return (MockBLETransport.mockArmID, "BF-Arm6DOF-M1 (虚拟机械臂)", "\(prefix)虚拟机械臂", false)
+            return (MockBLETransport.mockArmID, "BF-Arm6DOF-M1", L10n.t("dashboard.quick_arm"), false)
         default:
-            return (MockBLETransport.mockRobotID, "BF-Robot-X1 (虚拟机器人)", "\(prefix)虚拟机器人", true)
+            return (MockBLETransport.mockRobotID, "BF-Robot-X1", L10n.t("dashboard.quick_robot"), true)
         }
     }
 
     private var connectionSummaryText: String {
         switch coordinator.connectionState {
         case .disconnected:
-            return "未连接设备 (\(coordinator.transportMode.rawValue))"
+            return "\(L10n.t("dashboard.disconnected")) (\(coordinator.transportMode.rawValue))"
         case .connecting(let name):
-            return "正在连接 \(name)…"
+            return "\(L10n.t("dashboard.connecting")) \(name)…"
         case .connected(let dev):
-            return "已连接: \(dev.name) · MTU \(coordinator.activeTransport.negotiatedWriteMTU)"
+            return "\(L10n.t("dashboard.connected")): \(dev.name) · MTU \(coordinator.activeTransport.negotiatedWriteMTU)"
         case .failed(let reason):
-            return "连接失败: \(reason)"
+            return "\(reason)"
         }
     }
 

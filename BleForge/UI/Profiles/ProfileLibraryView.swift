@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 public struct ProfileLibraryView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showImporter = false
     @State private var showCustomBuilder = false
     @State private var editingPackage: ProfilePackage?
@@ -109,7 +110,7 @@ public struct ProfileLibraryView: View {
                 .padding(.vertical, 10)
             }
             .background(ForgeTheme.surfaceBackground)
-            .navigationTitle("模型与配置库")
+            .navigationTitle(L10n.t("library.title"))
             .searchable(text: $searchText, prompt: "搜索 Franka / G1 / Go2 / PX4 / UUV / 自定义")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

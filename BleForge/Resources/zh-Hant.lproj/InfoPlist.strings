@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "TwinDeck 孿控台";
+"NSBluetoothAlwaysUsageDescription" = "TwinDeck 需要藍牙權限以掃描、連線並除錯 BLE 智慧硬體、機器人與 PX4 飛控裝置。";
+"NSLocalNetworkUsageDescription" = "TwinDeck 需要區域網路權限以接收 PC 端即時熱重載推送、Bonjour 探索、雙向 WebSocket 透傳閘道及連線 MQTT/中繼伺服器。";

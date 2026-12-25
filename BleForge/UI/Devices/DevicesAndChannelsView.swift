@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct DevicesAndChannelsView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showChannelSheet = false
 
     public var body: some View {
@@ -232,7 +233,7 @@ public struct DevicesAndChannelsView: View {
                     }
                 }
             }
-            .navigationTitle("设备与通道")
+            .navigationTitle(L10n.t("devices.title"))
             .sheet(isPresented: $showChannelSheet) {
                 ChannelSettingsSheet(coordinator: coordinator)
             }

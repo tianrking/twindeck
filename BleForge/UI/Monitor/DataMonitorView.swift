@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct DataMonitorView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var l10n = LocalizationManager.shared
 
     @State private var directionFilter: String = "ALL"
     @State private var searchText: String = ""
@@ -52,7 +53,7 @@ public struct DataMonitorView: View {
                 }
             }
             .background(ForgeTheme.surfaceBackground)
-            .navigationTitle("透传抓包")
+            .navigationTitle(L10n.t("monitor.title"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜索 HEX / ASCII / 别名 / 解码值")
             .toolbar {
