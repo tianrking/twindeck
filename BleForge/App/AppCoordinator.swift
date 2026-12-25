@@ -29,8 +29,24 @@ public final class AppCoordinator: ObservableObject {
     @Published public var reloadEvents: [HotReloadEvent] = []
     @Published public var activeBanner: HotReloadEvent?
 
+    // Channel 1: LAN / Relay / MQTT State
+    @Published public var lanRunning: Bool = false
+    @Published public var lanPort: UInt16 = 8765
+    @Published public var lanURLText: String = "未启动"
+
+    @Published public var relayConfig: RelayConfig = RelayConfig()
+    @Published public var relayConnected: Bool = false
+    @Published public var relayStatusText: String = "未连接"
+
+    @Published public var mqttConfig: MQTTConfig = MQTTConfig()
+    @Published public var mqttConnected: Bool = false
+    @Published public var mqttStatusText: String = "未连接"
+
     // Internal Engines
     public let runtime = RuntimeContainer()
+    public let lanServer = LANHotReloadServer()
+    public let relayClient = RelayClient()
+    public let mqttClient = MQTTClient()
     private let realTransport = CoreBluetoothTransport()
     private let mockTransport = MockBLETransport()
     public var activeTransport: BLETransport {
@@ -54,11 +70,154 @@ public final class AppCoordinator: ObservableObject {
 
         bindTransportCallbacks(realTransport)
         bindTransportCallbacks(mockTransport)
+        bindChannel1Callbacks()
+        loadPersistedChannelConfigs()
 
         _ = applyHotReload(builtins[0], silentBanner: true)
+        startLANServer()
 
         if transportMode == .mock {
             startScan()
+        }
+    }
+
+    // MARK: - Channel 1 (LAN / Relay / MQTT)
+
+    public func startLANServer(port: UInt16 = 8765) {
+        lanServer.start(port: port, serviceName: UIDevice.current.name, enableBonjour: true)
+    }
+
+    public func stopLANServer() {
+        lanServer.stop()
+    }
+
+    public func saveRelayConfig(_ config: RelayConfig) {
+        relayConfig = config
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: "bf.relayConfig")
+        }
+    }
+
+    public func fetchRelayLatest() {
+        saveRelayConfig(relayConfig)
+        relayClient.fetchLatest(config: relayConfig)
+    }
+
+    public func toggleRelaySubscription() {
+        if relayConnected {
+            relayClient.disconnect()
+        } else {
+            saveRelayConfig(relayConfig)
+            relayClient.connectWebSocket(config: relayConfig)
+        }
+    }
+
+    public func saveMQTTConfig(_ config: MQTTConfig) {
+        mqttConfig = config
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: "bf.mqttConfig")
+        }
+    }
+
+    public func toggleMQTTConnection() {
+        if mqttConnected {
+            mqttClient.disconnect()
+        } else {
+            saveMQTTConfig(mqttConfig)
+            mqttClient.connect(config: mqttConfig)
+        }
+    }
+
+    private func loadPersistedChannelConfigs() {
+        if let data = UserDefaults.standard.data(forKey: "bf.relayConfig"),
+           let cfg = try? JSONDecoder().decode(RelayConfig.self, from: data) {
+            relayConfig = cfg
+        }
+        if let data = UserDefaults.standard.data(forKey: "bf.mqttConfig"),
+           let cfg = try? JSONDecoder().decode(MQTTConfig.self, from: data) {
+            mqttConfig = cfg
+        }
+    }
+
+    private func bindChannel1Callbacks() {
+        lanServer.onStatusChanged = { [weak self] running, port, url in
+            Task { @MainActor in
+                self?.lanRunning = running
+                if port > 0 { self?.lanPort = port }
+                self?.lanURLText = url
+            }
+        }
+        lanServer.onLog = { [weak self] dir, tag, msg, hex in
+            Task { @MainActor in
+                self?.appendLog(dir, tag, msg, hex)
+            }
+        }
+        lanServer.healthProvider = { [weak self] in
+            guard let self else {
+                return LANHealthSnapshot(status: "ok", deviceName: "BleForge", activeProfileID: "", revision: "", bleConnected: false, port: 0)
+            }
+            var snapshot: LANHealthSnapshot!
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                snapshot = LANHealthSnapshot(
+                    status: "ok",
+                    deviceName: UIDevice.current.name,
+                    activeProfileID: self.activePackage.manifest.id,
+                    revision: self.activePackage.revision,
+                    bleConnected: self.connectionState.isConnected,
+                    port: self.lanPort
+                )
+                sem.signal()
+            }
+            sem.wait()
+            return snapshot
+        }
+        lanServer.onReceivePackage = { [weak self] pkg in
+            guard let self else {
+                return .failure(NSError(domain: "BleForge", code: -1))
+            }
+            var result: Result<HotReloadEvent, Error> = .failure(NSError(domain: "BleForge", code: -1))
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                result = self.applyHotReload(pkg)
+                sem.signal()
+            }
+            sem.wait()
+            return result
+        }
+
+        relayClient.onStatusChanged = { [weak self] connected, text in
+            Task { @MainActor in
+                self?.relayConnected = connected
+                self?.relayStatusText = text
+            }
+        }
+        relayClient.onPackageReceived = { [weak self] pkg in
+            Task { @MainActor in
+                self?.applyHotReload(pkg)
+            }
+        }
+        relayClient.onLog = { [weak self] dir, tag, msg, hex in
+            Task { @MainActor in
+                self?.appendLog(dir, tag, msg, hex)
+            }
+        }
+
+        mqttClient.onStatusChanged = { [weak self] connected, text in
+            Task { @MainActor in
+                self?.mqttConnected = connected
+                self?.mqttStatusText = text
+            }
+        }
+        mqttClient.onPackageReceived = { [weak self] pkg in
+            Task { @MainActor in
+                self?.applyHotReload(pkg)
+            }
+        }
+        mqttClient.onLog = { [weak self] dir, tag, msg, hex in
+            Task { @MainActor in
+                self?.appendLog(dir, tag, msg, hex)
+            }
         }
     }
 

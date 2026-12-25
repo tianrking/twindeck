@@ -2,10 +2,63 @@ import SwiftUI
 
 public struct DevicesAndChannelsView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @State private var showChannelSheet = false
 
     public var body: some View {
         NavigationStack {
             List {
+                Section("通道 1：PC 热重载 / 中继 / MQTT") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label("局域网 HTTP + Bonjour", systemImage: "bolt.horizontal.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Text(coordinator.lanURLText)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Circle()
+                            .fill(coordinator.lanRunning ? ForgeTheme.success : Color.secondary.opacity(0.4))
+                            .frame(width: 9, height: 9)
+                    }
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label("Relay 中继房间", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Text("\(coordinator.relayConfig.room) · \(coordinator.relayStatusText)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("拉取") {
+                            coordinator.fetchRelayLatest()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label("MQTT 3.1.1 订阅", systemImage: "antenna.radiowaves.left.and.right")
+                                .font(.subheadline.weight(.semibold))
+                            Text("\(coordinator.mqttConfig.topic) · \(coordinator.mqttStatusText)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Circle()
+                            .fill(coordinator.mqttConnected ? ForgeTheme.success : Color.secondary.opacity(0.4))
+                            .frame(width: 9, height: 9)
+                    }
+
+                    Button {
+                        showChannelSheet = true
+                    } label: {
+                        Label("配置热重载通道 (LAN / Relay / MQTT)", systemImage: "slider.horizontal.3")
+                    }
+                }
+
                 Section("蓝牙通信模式") {
                     Picker("传输后端", selection: Binding(
                         get: { coordinator.transportMode },
@@ -100,6 +153,9 @@ public struct DevicesAndChannelsView: View {
                 }
             }
             .navigationTitle("设备与通道")
+            .sheet(isPresented: $showChannelSheet) {
+                ChannelSettingsSheet(coordinator: coordinator)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(coordinator.isScanning ? "停止扫描" : "扫描") {
