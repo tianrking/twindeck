@@ -130,14 +130,11 @@ public struct Interactive3DViewportView: View {
         .onChange(of: coordinator.activePackage.manifest.id) { _, _ in
             lockedJointIDs.removeAll()
             tuningMap.removeAll()
+            selectedJointID = nil
             if isVehicleModel {
-                selectedJointID = nil
                 interactionMode = .dragVehicle
-            } else {
-                selectedJointID = jointSpecs.first?.id
-                if !availableModes.contains(interactionMode) {
-                    interactionMode = .orbit
-                }
+            } else if !availableModes.contains(interactionMode) {
+                interactionMode = .orbit
             }
             seedInitialAngles()
         }
@@ -284,6 +281,23 @@ public struct Interactive3DViewportView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedJointID = nil
+                        if interactionMode == .dragJoint {
+                            interactionMode = .orbit
+                        }
+                    }
+                    ForgeHaptics.light()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .accessibilityLabel(L10n.bi("取消选中关节", "Deselect Joint"))
             }
 
             Slider(
@@ -677,10 +691,24 @@ public struct Interactive3DViewportView: View {
                 showAllJointRings: prefs.show3DJointRings,
                 onSelectJoint: { jID in
                     withAnimation(.easeInOut(duration: 0.16)) {
-                        selectedJointID = jID
-                    }
-                    if interactionMode == .orbit {
-                        interactionMode = .dragJoint
+                        if let jID {
+                            if selectedJointID == jID {
+                                selectedJointID = nil
+                                if interactionMode == .dragJoint {
+                                    interactionMode = .orbit
+                                }
+                            } else {
+                                selectedJointID = jID
+                                if interactionMode == .orbit {
+                                    interactionMode = .dragJoint
+                                }
+                            }
+                        } else {
+                            selectedJointID = nil
+                            if interactionMode == .dragJoint {
+                                interactionMode = .orbit
+                            }
+                        }
                     }
                     ForgeHaptics.light()
                 },
@@ -787,7 +815,14 @@ public struct Interactive3DViewportView: View {
                         HStack(spacing: 4) {
                             Button {
                                 withAnimation(.easeInOut(duration: 0.15)) {
-                                    selectedJointID = spec.id
+                                    if selectedJointID == spec.id {
+                                        selectedJointID = nil
+                                        if interactionMode == .dragJoint {
+                                            interactionMode = .orbit
+                                        }
+                                    } else {
+                                        selectedJointID = spec.id
+                                    }
                                 }
                                 ForgeHaptics.light()
                             } label: {
@@ -838,9 +873,6 @@ public struct Interactive3DViewportView: View {
                 coordinator.liveJointAngles[j.id] = j.defaultValue ?? 0
             }
         }
-        if selectedJointID == nil {
-            selectedJointID = jointSpecs.first?.id
-        }
     }
 
     private func mergedJointAngles() -> [String: Double] {
@@ -886,7 +918,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let resetCameraToken: Int
     let showFloorGrid: Bool
     let showAllJointRings: Bool
-    let onSelectJoint: (String) -> Void
+    let onSelectJoint: (String?) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Bool) -> Void
     let onDynamicIKSolved: ([String: Double], Bool) -> Void
@@ -946,7 +978,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
             selectedJointID: selectedJointID,
             lockedJointIDs: lockedJointIDs,
             showAllJointRings: showAllJointRings,
-            showActiveJointRing: interactionMode == .dragJoint || interactionMode == .dragIK
+            showActiveJointRing: selectedJointID != nil
         )
     }
 
@@ -978,6 +1010,10 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                     }
                     node = n.parent
                 }
+            }
+            // Tapping empty space (or non-joint body) dismisses the active joint selection & ring
+            if parent.selectedJointID != nil {
+                parent.onSelectJoint(nil)
             }
         }
 
