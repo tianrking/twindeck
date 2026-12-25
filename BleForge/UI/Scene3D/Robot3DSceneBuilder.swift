@@ -24,11 +24,25 @@ public final class Robot3DSceneRig {
     public var isDynamicVehicle: Bool = false
     public var dynamicIKChainJointIDs: [String] = []
     public var dynamicIKTipNode: SCNNode?
+    public let interactiveGizmo = InteractiveMarkerGizmo()
+    public private(set) var linkNodesByID: [String: SCNNode] = [:]
+    public private(set) var activeRigSpec: CustomRigSpec?
 
     private var defaultCameraPos = SCNVector3(1.2, 0.9, 1.5)
     private var defaultCameraTarget = SCNVector3(0, 0.4, 0)
     private var baseRootPosition = SCNVector3(0, 0, 0)
     private var floorNode: SCNNode?
+    private var originalGeometryMaterials: [ObjectIdentifier: [SCNMaterial]] = [:]
+    private var highlightedNodes: Set<ObjectIdentifier> = []
+    private var currentlyCollidingLinks: Set<String> = []
+    private var collisionAlertMat: SCNMaterial {
+        pbrMat(
+            UIColor(red: 0.98, green: 0.16, blue: 0.18, alpha: 0.96),
+            metalness: 0.12,
+            roughness: 0.25,
+            emission: UIColor(red: 0.72, green: 0.05, blue: 0.06, alpha: 1.0)
+        )
+    }
 
     public init(
         modelType: Model3DType,
@@ -38,12 +52,14 @@ public final class Robot3DSceneRig {
     ) {
         self.modelType = modelType
         self.rigSignature = rigSignature
+        self.activeRigSpec = customRig
         self.scene = SCNScene()
         self.rootBodyNode = SCNNode()
         self.cameraNode = SCNNode()
 
         setupEnvironment()
         scene.rootNode.addChildNode(rootBodyNode)
+        scene.rootNode.addChildNode(interactiveGizmo.rootNode)
         if let customRig {
             buildDynamicRig(customRig, assets: assets)
         } else {
@@ -415,6 +431,7 @@ public final class Robot3DSceneRig {
 
         let ikInfo = spec.primaryIKChain()
         self.dynamicIKChainJointIDs = ikInfo.jointIDs
+        self.linkNodesByID = linkNodes
         if let tipID = ikInfo.tipLinkID {
             self.dynamicIKTipNode = linkNodes[tipID]
         }
@@ -941,6 +958,134 @@ public final class Robot3DSceneRig {
     /// World-space tip position for generic dynamic URDF/customRig CCD IK.
     public func currentDynamicTipWorldPosition() -> SIMD3<Float>? {
         dynamicIKTipNode?.simdWorldPosition
+    }
+
+    /// World-space tip pose (position + orientation) for both dynamic URDF rigs and built-in arms.
+    public func currentEndEffectorWorldPose(
+        isSevenDOF: Bool,
+        specs: [JointAxisSpec],
+        currentValues: [String: Double],
+        lockedIDs: Set<String>
+    ) -> KinematicPose {
+        if let tipNode = dynamicIKTipNode {
+            return KinematicPose(position: tipNode.simdWorldPosition, orientation: tipNode.simdWorldOrientation)
+        }
+        // Built-in arm fallback: match FK world frame + distal wrist node when available
+        let distalID = isSevenDOF ? "j7" : "j6"
+        if let distal = jointNodes[distalID] {
+            return KinematicPose(position: distal.simdWorldPosition, orientation: distal.simdWorldOrientation)
+        }
+        let chain = IKSolver.defaultArmChain(isSevenDOF: isSevenDOF, specs: specs, currentValues: currentValues, lockedIDs: lockedIDs)
+        return JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0))
+    }
+
+    /// Updates the RViz-style 3D Interactive Marker Gizmo pose, frame, and visibility.
+    public func updateGizmo(
+        visible: Bool,
+        pose: KinematicPose,
+        frame: GizmoReferenceFrame,
+        scaleFactor: Float = 1.0
+    ) {
+        interactiveGizmo.update(visible: visible, pose: pose, frame: frame, scaleFactor: scaleFactor)
+    }
+
+    /// Runs the 6-DOF Jacobian DLS / Levenberg-Marquardt IK solver on any dynamic URDF / `customRig`.
+    public func solveDynamicRigJacobianIK(
+        rig: CustomRigSpec,
+        target: KinematicPose,
+        lockedJointIDs: Set<String>,
+        currentAngles: [String: Double],
+        specs: [JointAxisSpec],
+        positionOnly: Bool = false
+    ) -> (angles: [String: Double], result: GeneralJacobianIKResult)? {
+        var opts = JacobianIKOptions(positionOnly: positionOnly)
+        opts.basePosition = SIMD3<Float>(rootBodyNode.position.x, rootBodyNode.position.y, rootBodyNode.position.z)
+        guard let solved = JacobianIKSolver.solveCustomRig(
+            rig: rig,
+            target: target,
+            currentValues: currentAngles,
+            specs: specs,
+            lockedIDs: lockedJointIDs,
+            options: opts
+        ) else {
+            return nil
+        }
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.0
+        for (jID, val) in solved.angles where !lockedJointIDs.contains(jID) {
+            setJointAngleImmediate(id: jID, degrees: val)
+        }
+        SCNTransaction.commit()
+        return solved
+    }
+
+    /// Highlights colliding links in bright red and restores original PBR materials as soon as clear.
+    public func applyCollisionHighlights(collidingLinks: Set<String>) {
+        guard collidingLinks != currentlyCollidingLinks else { return }
+        currentlyCollidingLinks = collidingLinks
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.08
+
+        // Collect all nodes that should be highlighted red
+        var targetNodeIDs = Set<ObjectIdentifier>()
+        var targetNodes: [SCNNode] = []
+
+        func collectMeshNodes(from root: SCNNode, stopAtChildJoint: Bool) {
+            if let name = root.name, name.hasPrefix("gizmo:") { return }
+            if let geom = root.geometry, !jointIndicators.values.contains(where: { $0 === root }) {
+                let oid = ObjectIdentifier(root)
+                if originalGeometryMaterials[oid] == nil {
+                    originalGeometryMaterials[oid] = geom.materials
+                }
+                if targetNodeIDs.insert(oid).inserted {
+                    targetNodes.append(root)
+                }
+            }
+            for child in root.childNodes {
+                if stopAtChildJoint, let cName = child.name, cName.hasPrefix("joint:") {
+                    continue
+                }
+                if jointIndicators.values.contains(where: { $0 === child }) { continue }
+                collectMeshNodes(from: child, stopAtChildJoint: stopAtChildJoint)
+            }
+        }
+
+        for linkID in collidingLinks {
+            if let linkNode = linkNodesByID[linkID] {
+                collectMeshNodes(from: linkNode, stopAtChildJoint: true)
+            } else if let jointNode = jointNodes[linkID] {
+                collectMeshNodes(from: jointNode, stopAtChildJoint: true)
+            }
+        }
+
+        // Restore nodes that cleared collision
+        let alertMat = collisionAlertMat
+        for oid in highlightedNodes where !targetNodeIDs.contains(oid) {
+            if let node = findNode(withID: oid, under: rootBodyNode),
+               let orig = originalGeometryMaterials[oid] {
+                node.geometry?.materials = orig
+            }
+        }
+
+        // Apply red alert material to newly colliding nodes
+        for node in targetNodes {
+            let oid = ObjectIdentifier(node)
+            if !highlightedNodes.contains(oid) {
+                node.geometry?.materials = [alertMat]
+            }
+        }
+
+        highlightedNodes = targetNodeIDs
+        SCNTransaction.commit()
+    }
+
+    private func findNode(withID id: ObjectIdentifier, under root: SCNNode) -> SCNNode? {
+        if ObjectIdentifier(root) == id { return root }
+        for child in root.childNodes {
+            if let found = findNode(withID: id, under: child) { return found }
+        }
+        return nil
     }
 
     /// Generic SceneKit-tree Cyclic Coordinate Descent (CCD) IK solver for ANY hot-loaded URDF or customRig!
