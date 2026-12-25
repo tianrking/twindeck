@@ -49,8 +49,12 @@ public final class AppCoordinator: ObservableObject {
         discoveredServices.contains { $0.uuid == BleForgeUUIDs.selfDescribingService }
     }
 
+    // Channel 3: Storage & iCloud
+    @Published public var iCloudSyncAvailable: Bool = false
+
     // Internal Engines
     public let runtime = RuntimeContainer()
+    public let store: ProfileStore
     public let lanServer = LANHotReloadServer()
     public let relayClient = RelayClient()
     public let mqttClient = MQTTClient()
@@ -64,7 +68,8 @@ public final class AppCoordinator: ObservableObject {
     private let maxChartPoints = 180
     private let maxLogEntries = 400
 
-    public init() {
+    public init(store: ProfileStore = ProfileStore()) {
+        self.store = store
         #if targetEnvironment(simulator)
         self.transportMode = .mock
         #else
@@ -72,21 +77,62 @@ public final class AppCoordinator: ObservableObject {
         #endif
 
         let builtins = BuiltinTemplates.all()
-        self.profiles = builtins
-        self.activePackage = builtins[0]
-        self.selectedPageID = builtins[0].manifest.pages.first?.id ?? ""
+        let saved = store.loadAll()
+        var merged: [ProfilePackage] = saved
+        for tpl in builtins where !merged.contains(where: { $0.manifest.id == tpl.manifest.id }) {
+            merged.append(tpl)
+        }
+        self.profiles = merged
+        self.activePackage = merged[0]
+        self.selectedPageID = merged[0].manifest.pages.first?.id ?? ""
 
         bindTransportCallbacks(realTransport)
         bindTransportCallbacks(mockTransport)
         bindChannel1Callbacks()
         bindChannel2Callbacks()
+        bindChannel3Callbacks()
         loadPersistedChannelConfigs()
 
-        _ = applyHotReload(builtins[0], silentBanner: true)
+        _ = applyHotReload(merged[0], silentBanner: true, persist: false)
         startLANServer()
+        store.probeICloudAndStartMonitor()
 
         if transportMode == .mock {
             startScan()
+        }
+    }
+
+    // MARK: - Channel 3 (.blepkg / AirDrop / Files / iCloud)
+
+    public func importPackageFile(url: URL) throws {
+        let pkg = try store.importFile(at: url)
+        _ = applyHotReload(pkg, silentBanner: false, persist: false)
+    }
+
+    public func exportTemporaryPackageURL(_ package: ProfilePackage) -> URL? {
+        try? store.exportToTemporaryFile(package)
+    }
+
+    public func deleteProfile(_ package: ProfilePackage) {
+        store.delete(profileID: package.manifest.id)
+        profiles.removeAll { $0.manifest.id == package.manifest.id }
+        if activePackage.manifest.id == package.manifest.id, let fallback = profiles.first {
+            _ = applyHotReload(fallback, silentBanner: true, persist: false)
+        }
+    }
+
+    private func bindChannel3Callbacks() {
+        store.onICloudPackageUpdated = { [weak self] pkg in
+            Task { @MainActor in
+                self?.iCloudSyncAvailable = self?.store.iCloudAvailable ?? false
+                self?.applyHotReload(pkg, silentBanner: false, persist: false)
+            }
+        }
+        store.onLog = { [weak self] dir, tag, msg, hex in
+            Task { @MainActor in
+                self?.iCloudSyncAvailable = self?.store.iCloudAvailable ?? false
+                self?.appendLog(dir, tag, msg, hex)
+            }
         }
     }
 
@@ -325,13 +371,16 @@ public final class AppCoordinator: ObservableObject {
     // MARK: - Atomic Hot Reload (Preserves BLE Connection)
 
     @discardableResult
-    public func applyHotReload(_ package: ProfilePackage, silentBanner: Bool = false) -> Result<HotReloadEvent, Error> {
+    public func applyHotReload(_ package: ProfilePackage, silentBanner: Bool = false, persist: Bool = true) -> Result<HotReloadEvent, Error> {
         let result = runtime.hotSwap(package: package)
         switch result {
         case .success(let event):
             let previousID = activePackage.manifest.id
             activePackage = package
             upsertProfileInMemory(package)
+            if persist && package.source != .builtin {
+                try? store.save(package)
+            }
 
             if previousID != package.manifest.id {
                 telemetryValues.removeAll()

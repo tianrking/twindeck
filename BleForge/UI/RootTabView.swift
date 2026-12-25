@@ -15,34 +15,10 @@ public struct RootTabView: View {
                     Label("设备与通道", systemImage: "dot.radiowaves.left.and.right")
                 }
 
-            NavigationStack {
-                List(coordinator.profiles) { pkg in
-                    Button {
-                        coordinator.applyHotReload(pkg)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(pkg.manifest.name)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text(pkg.manifest.description ?? pkg.manifest.id)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                            Spacer()
-                            if pkg.manifest.id == coordinator.activePackage.manifest.id {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(ForgeTheme.success)
-                            }
-                        }
-                    }
+            ProfileLibraryView(coordinator: coordinator)
+                .tabItem {
+                    Label("配置库", systemImage: "shippingbox.fill")
                 }
-                .navigationTitle("配置库")
-            }
-            .tabItem {
-                Label("配置库", systemImage: "shippingbox.fill")
-            }
         }
         .tint(ForgeTheme.accent)
     }
