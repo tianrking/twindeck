@@ -113,8 +113,12 @@ public final class AppCoordinator: ObservableObject {
             merged.append(tpl)
         }
         self.profiles = merged
-        self.activePackage = merged[0]
-        self.selectedPageID = merged[0].manifest.pages.first?.id ?? ""
+        // On a fresh install, open directly into the flagship UR10e 6-DOF 3D digital twin for instant visual delight
+        let initial = saved.first
+            ?? merged.first(where: { $0.manifest.id == "eu.w0x7ce.nvidia.ur10e" })
+            ?? merged[0]
+        self.activePackage = initial
+        self.selectedPageID = initial.manifest.pages.first?.id ?? ""
 
         bindTransportCallbacks(realTransport)
         bindTransportCallbacks(mockTransport)
@@ -123,7 +127,7 @@ public final class AppCoordinator: ObservableObject {
         bindChannel3Callbacks()
         loadPersistedChannelConfigs()
 
-        _ = applyHotReload(merged[0], silentBanner: true, persist: false)
+        _ = applyHotReload(initial, silentBanner: true, persist: false)
         startTelemetryFlushTimer()
         startLANServer()
         store.probeICloudAndStartMonitor()

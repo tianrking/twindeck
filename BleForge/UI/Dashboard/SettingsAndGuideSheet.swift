@@ -230,8 +230,17 @@ public struct SettingsAndGuideSheet: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    LabeledContent("Bundle ID", value: "eu.w0x7ce.twindeck")
-                    LabeledContent("版本", value: "1.1.0")
+                    LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "eu.w0x7ce.twindeck")
+                    LabeledContent(L10n.bi("版本", "Version"), value: Self.appVersionString)
+                    Link(destination: URL(string: "https://github.com/tianrking/twindeck/blob/main/PRIVACY.md")!) {
+                        Label(L10n.bi("隐私政策 (Privacy Policy)", "Privacy Policy"), systemImage: "hand.raised.fill")
+                    }
+                    Link(destination: URL(string: "https://github.com/tianrking/twindeck/blob/main/TERMS.md")!) {
+                        Label(L10n.bi("使用条款 (Terms of Use)", "Terms of Use (EULA)"), systemImage: "doc.text.fill")
+                    }
+                    Link(destination: URL(string: "https://github.com/tianrking/twindeck")!) {
+                        Label(L10n.bi("开源主页与技术支持 (GitHub)", "GitHub Repository & Support"), systemImage: "safari.fill")
+                    }
                 }
             }
             .navigationTitle(L10n.t("settings.title"))
@@ -275,6 +284,12 @@ public struct SettingsAndGuideSheet: View {
                     .lineLimit(2)
             }
         }
+    }
+
+    private static var appVersionString: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "\(short) (\(build))"
     }
 
     private func formatBytes(_ bytes: Int) -> String {

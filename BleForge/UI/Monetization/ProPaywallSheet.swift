@@ -517,6 +517,14 @@ public struct ProPaywallSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Section(isChinese ? "在线法律文档" : "Online Legal Documents") {
+                    Link(destination: URL(string: "https://github.com/tianrking/twindeck/blob/main/PRIVACY.md")!) {
+                        Label(isChinese ? "隐私政策 (Privacy Policy)" : "Privacy Policy", systemImage: "hand.raised.fill")
+                    }
+                    Link(destination: URL(string: "https://github.com/tianrking/twindeck/blob/main/TERMS.md")!) {
+                        Label(isChinese ? "使用条款 (Terms of Use / EULA)" : "Terms of Use (EULA)", systemImage: "doc.text.fill")
+                    }
+                }
             }
             .navigationTitle(isChinese ? "条款与隐私" : "Terms & Privacy")
             .navigationBarTitleDisplayMode(.inline)

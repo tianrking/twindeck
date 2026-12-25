@@ -3,12 +3,16 @@ import SwiftUI
 public struct RobotModelHubContentView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var hub = RobotModelHub.shared
+    @ObservedObject private var store = StoreManager.shared
     @Binding var searchText: String
     @Binding var selectedProvider: HubSearchProvider
     @Binding var showAddSourceSheet: Bool
     let onOpenWorkbench: () -> Void
 
     @State private var selectedCategory: String = "全部"
+    @State private var showProUpgradeSheet: Bool = false
+
+    private let freeOfflineDownloadLimit = 3
 
     private let onlineProviders: [HubSearchProvider] = [
         .featured, .nvidiaIsaac, .robotDescriptions, .huggingFace, .github, .custom
@@ -149,6 +153,9 @@ public struct RobotModelHubContentView: View {
         }
         .onChange(of: coordinator.profiles.count) { _, _ in
             hub.syncOfflineStates(from: coordinator.profiles)
+        }
+        .sheet(isPresented: $showProUpgradeSheet) {
+            ProPaywallSheet()
         }
     }
 
@@ -458,7 +465,12 @@ public struct RobotModelHubContentView: View {
                         }
 
                         Button {
-                            Task { await hub.downloadAndInstall(entry, coordinator: coordinator) }
+                            let currentOffline = coordinator.profiles.filter { $0.manifest.id.hasPrefix("eu.w0x7ce.hub.") }.count
+                            if !store.isPro && currentOffline >= freeOfflineDownloadLimit {
+                                showProUpgradeSheet = true
+                            } else {
+                                Task { await hub.downloadAndInstall(entry, coordinator: coordinator) }
+                            }
                         } label: {
                             Label(L10n.bi("下载模型", "Download"), systemImage: "arrow.down.circle.fill")
                                 .font(.caption.weight(.bold))

@@ -1,0 +1,39 @@
+name: TwinDeck CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  go-cli-tests:
+    name: PC Go CLI Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Run Go CLI unit tests & build
+        working-directory: tools/bleforge-cli
+        run: |
+          go test -v ./...
+          go build -o twindeck .
+
+  ios-unit-tests:
+    name: iOS Unit Tests (Xcode 16)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Run iOS unit test suite
+        run: |
+          xcodebuild test \
+            -project BleForge.xcodeproj \
+            -scheme BleForge \
+            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+            CODE_SIGNING_ALLOWED=NO

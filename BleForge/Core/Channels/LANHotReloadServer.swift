@@ -268,7 +268,7 @@ public final class LANHotReloadServer {
         if req.method == "GET" && (cleanPath == "/api/v1/health" || cleanPath == "/health") {
             let base = healthProvider?() ?? LANHealthSnapshot(
                 status: "ok",
-                deviceName: "BleForge",
+                deviceName: "TwinDeck",
                 activeProfileID: "",
                 revision: "",
                 bleConnected: false,
