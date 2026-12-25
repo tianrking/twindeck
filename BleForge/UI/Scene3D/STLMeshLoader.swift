@@ -1,0 +1,192 @@
+import Foundation
+import SceneKit
+import simd
+
+/// Zero-dependency high-speed binary & ASCII STL loader producing smooth-shaded SCNGeometry
+/// with an in-memory geometry cache. Supports both bundled official meshes and user-imported STL files.
+public final class STLMeshLoader {
+    public static let shared = STLMeshLoader()
+
+    private let lock = NSLock()
+    private var cache: [String: SCNGeometry] = [:]
+
+    private init() {}
+
+    public func loadBundled(
+        name: String,
+        normalizeToExtent: Float? = nil,
+        material: SCNMaterial? = nil
+    ) -> SCNNode? {
+        let baseName = name.hasSuffix(".stl") ? String(name.dropLast(4)) : name
+        let cacheKey = "\(baseName)::\(normalizeToExtent.map { String(format: "%.3f", $0) } ?? "raw")"
+
+        lock.lock()
+        let cached = cache[cacheKey]
+        lock.unlock()
+
+        let geometry: SCNGeometry
+        if let cached {
+            geometry = cached.copy() as? SCNGeometry ?? cached
+        } else {
+            guard let url = Bundle.main.url(forResource: baseName, withExtension: "stl", subdirectory: "Meshes")
+                ?? Bundle.main.url(forResource: baseName, withExtension: "stl") else {
+                return nil
+            }
+            guard let data = try? Data(contentsOf: url),
+                  let parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent) else {
+                return nil
+            }
+            lock.lock()
+            cache[cacheKey] = parsed
+            lock.unlock()
+            geometry = parsed.copy() as? SCNGeometry ?? parsed
+        }
+
+        if let material {
+            geometry.materials = [material]
+        }
+        return SCNNode(geometry: geometry)
+    }
+
+    public static func parseSTLGeometry(from data: Data, normalizeToExtent: Float? = nil) -> SCNGeometry? {
+        guard let (positions, normals) = parseTriangles(from: data), !positions.isEmpty else {
+            return nil
+        }
+
+        var finalPositions = positions
+        if let targetExtent = normalizeToExtent, targetExtent > 0 {
+            var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+            var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+            for p in finalPositions {
+                lo = simd_min(lo, p)
+                hi = simd_max(hi, p)
+            }
+            let center = (lo + hi) * 0.5
+            let span = hi - lo
+            let maxDim = max(span.x, max(span.y, span.z))
+            if maxDim > 1e-6 {
+                let scale = targetExtent / maxDim
+                for i in 0..<finalPositions.count {
+                    finalPositions[i] = (finalPositions[i] - center) * scale
+                }
+            }
+        }
+
+        let vertexCount = finalPositions.count
+        let posData = finalPositions.withUnsafeBytes { Data($0) }
+        let normData = normals.withUnsafeBytes { Data($0) }
+
+        let posSource = SCNGeometrySource(
+            data: posData,
+            semantic: .vertex,
+            vectorCount: vertexCount,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<SIMD3<Float>>.stride
+        )
+        let normSource = SCNGeometrySource(
+            data: normData,
+            semantic: .normal,
+            vectorCount: vertexCount,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<SIMD3<Float>>.stride
+        )
+
+        var indices = [UInt32](repeating: 0, count: vertexCount)
+        for i in 0..<vertexCount { indices[i] = UInt32(i) }
+        let indexData = indices.withUnsafeBytes { Data($0) }
+        let element = SCNGeometryElement(
+            data: indexData,
+            primitiveType: .triangles,
+            primitiveCount: vertexCount / 3,
+            bytesPerIndex: MemoryLayout<UInt32>.size
+        )
+
+        return SCNGeometry(sources: [posSource, normSource], elements: [element])
+    }
+
+    public static func parseTriangles(from data: Data) -> ([SIMD3<Float>], [SIMD3<Float>])? {
+        // Binary STL fast path: 80-byte header + uint32 count + count * 50 bytes
+        if data.count >= 84 {
+            let triCount = data.withUnsafeBytes { raw -> Int in
+                Int(raw.loadUnaligned(fromByteOffset: 80, as: UInt32.self).littleEndian)
+            }
+            if triCount > 0 && 84 + triCount * 50 == data.count {
+                var positions: [SIMD3<Float>] = []
+                var normals: [SIMD3<Float>] = []
+                positions.reserveCapacity(triCount * 3)
+                normals.reserveCapacity(triCount * 3)
+
+                data.withUnsafeBytes { raw in
+                    var offset = 84
+                    for _ in 0..<triCount {
+                        let nx = raw.loadUnaligned(fromByteOffset: offset, as: Float.self)
+                        let ny = raw.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)
+                        let nz = raw.loadUnaligned(fromByteOffset: offset + 8, as: Float.self)
+
+                        let v0 = SIMD3<Float>(
+                            raw.loadUnaligned(fromByteOffset: offset + 12, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 16, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 20, as: Float.self)
+                        )
+                        let v1 = SIMD3<Float>(
+                            raw.loadUnaligned(fromByteOffset: offset + 24, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 28, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 32, as: Float.self)
+                        )
+                        let v2 = SIMD3<Float>(
+                            raw.loadUnaligned(fromByteOffset: offset + 36, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 40, as: Float.self),
+                            raw.loadUnaligned(fromByteOffset: offset + 44, as: Float.self)
+                        )
+
+                        var n = SIMD3<Float>(nx, ny, nz)
+                        if simd_length_squared(n) < 1e-6 {
+                            let cross = simd_cross(v1 - v0, v2 - v0)
+                            let len = simd_length(cross)
+                            n = len > 1e-6 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                        } else {
+                            n = simd_normalize(n)
+                        }
+
+                        positions.append(v0); positions.append(v1); positions.append(v2)
+                        normals.append(n); normals.append(n); normals.append(n)
+                        offset += 50
+                    }
+                }
+                return (positions, normals)
+            }
+        }
+
+        // ASCII STL fallback
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var triVerts: [SIMD3<Float>] = []
+
+        for line in text.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("vertex ") {
+                let comps = trimmed.split(separator: " ")
+                if comps.count >= 4,
+                   let x = Float(comps[1]), let y = Float(comps[2]), let z = Float(comps[3]) {
+                    triVerts.append(SIMD3<Float>(x, y, z))
+                    if triVerts.count == 3 {
+                        let cross = simd_cross(triVerts[1] - triVerts[0], triVerts[2] - triVerts[0])
+                        let len = simd_length(cross)
+                        let n = len > 1e-6 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                        positions.append(contentsOf: triVerts)
+                        normals.append(contentsOf: [n, n, n])
+                        triVerts.removeAll(keepingCapacity: true)
+                    }
+                }
+            }
+        }
+        return positions.isEmpty ? nil : (positions, normals)
+    }
+}

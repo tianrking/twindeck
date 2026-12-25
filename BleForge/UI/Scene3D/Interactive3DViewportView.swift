@@ -20,25 +20,45 @@ public struct Interactive3DViewportView: View {
     @State private var selectedJointID: String?
     @State private var lockedJointIDs: Set<String> = []
     @State private var localJointAngles: [String: Double] = [:]
+    @State private var tuningMap: [String: JointTuningParams] = [:]
+    @State private var showJointParamsSheet: Bool = false
     @State private var resetCameraToken: Int = 0
     @State private var isExpandedFullscreen: Bool = false
 
-    private var supportsIK: Bool {
+    // Morphology-specific kinematic control states
+    @State private var quadBodyHeightCm: Double = 30
+    @State private var quadPitchDeg: Double = 0
+    @State private var quadRollDeg: Double = 0
+    @State private var humanoidSquatRatio: Double = 0.15
+
+    private var supportsArmIK: Bool {
         modelType == .arm6 || modelType == .arm7
     }
 
     private var availableModes: [Scene3DInteractionMode] {
-        if jointSpecs.isEmpty {
-            return [.orbit]
-        }
-        return supportsIK ? [.orbit, .dragJoint, .dragIK] : [.orbit, .dragJoint]
+        if jointSpecs.isEmpty { return [.orbit] }
+        return supportsArmIK ? [.orbit, .dragJoint, .dragIK] : [.orbit, .dragJoint]
+    }
+
+    private var selectedSpec: JointAxisSpec? {
+        guard let id = selectedJointID else { return nil }
+        return jointSpecs.first(where: { $0.id == id })
     }
 
     public var body: some View {
         ForgeCard {
             VStack(alignment: .leading, spacing: 10) {
                 headerRow
-                viewportCanvas(height: 235)
+                viewportCanvas(height: 250)
+
+                // Clicking any joint in 3D immediately reveals its precision teach-pendant control card
+                if let spec = selectedSpec {
+                    selectedJointInspectorCard(spec: spec)
+                }
+
+                // Morphology-specific kinematic controls (Arm XYZ jog / Quadruped 12-DOF Leg IK / Humanoid Squat)
+                morphologyKinematicsPanel
+
                 if !jointSpecs.isEmpty {
                     jointLockBar
                 }
@@ -47,22 +67,33 @@ public struct Interactive3DViewportView: View {
         .onAppear { seedInitialAngles() }
         .onChange(of: coordinator.activePackage.manifest.id) { _, _ in
             lockedJointIDs.removeAll()
+            tuningMap.removeAll()
             selectedJointID = jointSpecs.first?.id
             seedInitialAngles()
         }
+        .sheet(isPresented: $showJointParamsSheet) {
+            if let spec = selectedSpec {
+                jointParameterEditorSheet(spec: spec)
+            }
+        }
         .fullScreenCover(isPresented: $isExpandedFullscreen) {
             NavigationStack {
-                VStack(spacing: 12) {
-                    headerRow.padding(.horizontal, 16)
-                    viewportCanvas(height: nil)
-                        .frame(maxHeight: .infinity)
-                        .padding(.horizontal, 12)
-                    if !jointSpecs.isEmpty {
-                        jointLockBar.padding(.horizontal, 16).padding(.bottom, 12)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        headerRow
+                        viewportCanvas(height: 390)
+                        if let spec = selectedSpec {
+                            selectedJointInspectorCard(spec: spec)
+                        }
+                        morphologyKinematicsPanel
+                        if !jointSpecs.isEmpty {
+                            jointLockBar
+                        }
                     }
+                    .padding(14)
                 }
                 .background(ForgeTheme.surfaceBackground)
-                .navigationTitle("3D 数字孪生 · \(modelType.displayName)")
+                .navigationTitle("3D 数字孪生示教器 · \(modelType.displayName)")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -72,6 +103,8 @@ public struct Interactive3DViewportView: View {
             }
         }
     }
+
+    // MARK: - Top Header & Mode Switcher
 
     private var headerRow: some View {
         VStack(spacing: 8) {
@@ -99,9 +132,7 @@ public struct Interactive3DViewportView: View {
                 .controlSize(.mini)
 
                 if !isExpandedFullscreen {
-                    Button {
-                        isExpandedFullscreen = true
-                    } label: {
+                    Button { isExpandedFullscreen = true } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.caption.weight(.semibold))
                     }
@@ -111,17 +142,291 @@ public struct Interactive3DViewportView: View {
             }
 
             if availableModes.count > 1 {
-                HStack(spacing: 8) {
-                    Picker("交互模式", selection: $interactionMode) {
-                        ForEach(availableModes) { m in
-                            Text(m.rawValue).tag(m)
-                        }
+                Picker("交互模式", selection: $interactionMode) {
+                    ForEach(availableModes) { m in
+                        Text(m.rawValue).tag(m)
                     }
-                    .pickerStyle(.segmented)
                 }
+                .pickerStyle(.segmented)
             }
         }
     }
+
+    // MARK: - Inline Selected Joint Precision Teach Pendant
+
+    private func selectedJointInspectorCard(spec: JointAxisSpec) -> some View {
+        let tuning = tuningFor(spec)
+        let isLocked = lockedJointIDs.contains(spec.id)
+        let current = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
+        let unit = spec.unit ?? "°"
+        let hwFeedback = spec.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isLocked ? ForgeTheme.warning : ForgeTheme.success)
+                    .frame(width: 8, height: 8)
+                Text(spec.label)
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                Spacer()
+                if coordinator.connectionState.isConnected, let fb = hwFeedback {
+                    Text(String(format: "实物 %.1f%@", fb, unit))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text(String(format: "%.1f%@", current, unit))
+                    .font(.subheadline.monospacedDigit().weight(.bold))
+                    .foregroundStyle(isLocked ? ForgeTheme.warning : ForgeTheme.accent)
+
+                Button {
+                    if isLocked { lockedJointIDs.remove(spec.id) } else { lockedJointIDs.insert(spec.id) }
+                    ForgeHaptics.medium()
+                } label: {
+                    Image(systemName: isLocked ? "lock.fill" : "lock.open")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isLocked ? ForgeTheme.warning : .secondary)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Button {
+                    showJointParamsSheet = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            Slider(
+                value: Binding(
+                    get: { max(tuning.minLimit, min(tuning.maxLimit, current)) },
+                    set: { newVal in
+                        guard !isLocked else { return }
+                        applyJointUpdate(spec: spec, newDisplayAngle: newVal, sendNow: true)
+                    }
+                ),
+                in: tuning.minLimit...tuning.maxLimit,
+                step: max(0.5, tuning.stepDeg)
+            )
+            .tint(isLocked ? ForgeTheme.warning : ForgeTheme.accent)
+            .disabled(isLocked)
+
+            HStack(spacing: 6) {
+                stepButton("-10", delta: -10, spec: spec, disabled: isLocked)
+                stepButton("-1", delta: -1, spec: spec, disabled: isLocked)
+                Button("归零") {
+                    guard !isLocked else { return }
+                    ForgeHaptics.light()
+                    applyJointUpdate(spec: spec, newDisplayAngle: spec.defaultValue ?? 0, sendNow: true)
+                }
+                .font(.caption2.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(isLocked)
+                stepButton("+1", delta: 1, spec: spec, disabled: isLocked)
+                stepButton("+10", delta: 10, spec: spec, disabled: isLocked)
+                Spacer()
+                Text(String(format: "[%.0f..%.0f]", tuning.minLimit, tuning.maxLimit))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder((isLocked ? ForgeTheme.warning : ForgeTheme.accent).opacity(0.30), lineWidth: 1)
+        )
+    }
+
+    private func stepButton(_ title: String, delta: Double, spec: JointAxisSpec, disabled: Bool) -> some View {
+        Button(title) {
+            guard !disabled else { return }
+            let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
+            ForgeHaptics.light()
+            applyJointUpdate(spec: spec, newDisplayAngle: cur + delta, sendNow: true)
+        }
+        .font(.caption2.monospacedDigit().weight(.semibold))
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .disabled(disabled)
+    }
+
+    // MARK: - Morphology-Specific Kinematics Panel
+
+    @ViewBuilder
+    private var morphologyKinematicsPanel: some View {
+        if supportsArmIK {
+            armCartesianIKBar
+        } else if modelType == .quadruped {
+            quadrupedIKBar
+        } else if modelType == .humanoid {
+            humanoidKinematicsBar
+        }
+    }
+
+    private var armCartesianIKBar: some View {
+        let isSeven = (modelType == .arm7)
+        let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: mergedJointAngles(), lockedIDs: lockedJointIDs)
+        let ee = IKSolver.forwardKinematics(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0)).endEffectorPosition
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("末端正/逆运动学 (Cartesian IK)", systemImage: "move.3d")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(ForgeTheme.accent)
+                Spacer()
+                Text(String(format: "X:%.0f Y:%.0f Z:%.0f mm", ee.x * 1000, ee.z * 1000, ee.y * 1000))
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+            }
+            HStack(spacing: 6) {
+                jogBtn("-X", SIMD3<Float>(-0.04, 0, 0))
+                jogBtn("+X", SIMD3<Float>(0.04, 0, 0))
+                jogBtn("-Y", SIMD3<Float>(0, 0, -0.04))
+                jogBtn("+Y", SIMD3<Float>(0, 0, 0.04))
+                jogBtn("-Z", SIMD3<Float>(0, -0.04, 0))
+                jogBtn("+Z", SIMD3<Float>(0, 0.04, 0))
+            }
+        }
+        .padding(8)
+        .background(ForgeTheme.accent.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func jogBtn(_ label: String, _ delta: SIMD3<Float>) -> some View {
+        Button(label) {
+            ForgeHaptics.light()
+            let res = IKSolver.jogArmCartesian(
+                isSevenDOF: modelType == .arm7,
+                specs: jointSpecs,
+                currentValues: mergedJointAngles(),
+                lockedIDs: lockedJointIDs,
+                deltaMeters: delta
+            )
+            for j in res.joints where !j.isLocked {
+                if let spec = jointSpecs.first(where: { $0.id == j.id }) {
+                    applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), sendNow: true)
+                }
+            }
+        }
+        .font(.caption2.monospaced().weight(.bold))
+        .frame(maxWidth: .infinity)
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+    }
+
+    private var quadrupedIKBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("四足 12 轴解析腿部 IK (足端踩地 · 机身联动)", systemImage: "pawprint.fill")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color(hex: "#76B900"))
+                Spacer()
+                Text(String(format: "H %.0fcm · P %.0f° · R %.0f°", quadBodyHeightCm, quadPitchDeg, quadRollDeg))
+                    .font(.caption2.monospacedDigit())
+            }
+            HStack(spacing: 8) {
+                Text("身高").font(.caption2).foregroundStyle(.secondary)
+                Slider(value: $quadBodyHeightCm, in: 18...38, step: 1) { _ in }
+                    .onChange(of: quadBodyHeightCm) { _, _ in applyQuadrupedBodyIK() }
+                Text("俯仰").font(.caption2).foregroundStyle(.secondary)
+                Slider(value: $quadPitchDeg, in: -20...20, step: 1) { _ in }
+                    .onChange(of: quadPitchDeg) { _, _ in applyQuadrupedBodyIK() }
+            }
+            .tint(Color(hex: "#76B900"))
+        }
+        .padding(8)
+        .background(Color(hex: "#76B900").opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func applyQuadrupedBodyIK() {
+        let solved = QuadrupedKinematics.solveWholeBodyPose(
+            bodyHeightMeters: quadBodyHeightCm / 100.0,
+            pitchDeg: quadPitchDeg,
+            rollDeg: quadRollDeg,
+            lockedJoints: lockedJointIDs,
+            currentAngles: mergedJointAngles()
+        )
+        for (jID, deg) in solved where !lockedJointIDs.contains(jID) {
+            if let spec = jointSpecs.first(where: { $0.id == jID }) {
+                applyJointUpdate(spec: spec, newDisplayAngle: deg, sendNow: true)
+            }
+        }
+    }
+
+    private var humanoidKinematicsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("人形双腿闭链蹲起运动学 (Hip/Knee/Ankle 协同)", systemImage: "figure.stand")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Color(hex: "#76B900"))
+                Spacer()
+                Text(String(format: "下蹲 %.0f%%", humanoidSquatRatio * 100))
+                    .font(.caption2.monospacedDigit())
+            }
+            Slider(value: $humanoidSquatRatio, in: 0...1, step: 0.02)
+                .tint(Color(hex: "#76B900"))
+                .onChange(of: humanoidSquatRatio) { _, newRatio in
+                    let solved = HumanoidKinematics.solveSquat(
+                        squatRatio: newRatio,
+                        lockedJoints: lockedJointIDs,
+                        currentAngles: mergedJointAngles()
+                    )
+                    for (jID, deg) in solved where !lockedJointIDs.contains(jID) {
+                        if let spec = jointSpecs.first(where: { $0.id == jID }) {
+                            applyJointUpdate(spec: spec, newDisplayAngle: deg, sendNow: true)
+                        }
+                    }
+                }
+        }
+        .padding(8)
+        .background(Color(hex: "#76B900").opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // MARK: - Per-Joint Soft-Limit / Offset / Inversion Parameter Sheet
+
+    private func jointParameterEditorSheet(spec: JointAxisSpec) -> some View {
+        let binding = Binding<JointTuningParams>(
+            get: { tuningFor(spec) },
+            set: { tuningMap[spec.id] = $0 }
+        )
+        return NavigationStack {
+            Form {
+                Section("关节标识") {
+                    LabeledContent("ID", value: spec.id)
+                    LabeledContent("名称", value: spec.label)
+                }
+                Section("运动学限位与标定参数") {
+                    Stepper("最小软限位: \(Int(binding.wrappedValue.minLimit))°", value: binding.minLimit, in: -360...(binding.wrappedValue.maxLimit - 5), step: 5)
+                    Stepper("最大软限位: \(Int(binding.wrappedValue.maxLimit))°", value: binding.maxLimit, in: (binding.wrappedValue.minLimit + 5)...360, step: 5)
+                    Stepper("零点标定偏置: \(String(format: "%+.1f°", binding.wrappedValue.zeroOffsetDeg))", value: binding.zeroOffsetDeg, in: -45...45, step: 0.5)
+                    Stepper("滑块步进精度: \(String(format: "%.1f°", binding.wrappedValue.stepDeg))", value: binding.stepDeg, in: 0.5...10, step: 0.5)
+                    Toggle("硬件旋转方向反转 (Invert)", isOn: binding.inverted)
+                }
+                Section {
+                    Button("恢复出厂默认限位", role: .destructive) {
+                        tuningMap.removeValue(forKey: spec.id)
+                    }
+                }
+            }
+            .navigationTitle("关节参数设定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showJointParamsSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    // MARK: - 3D SceneKit Viewport
 
     @ViewBuilder
     private func viewportCanvas(height: CGFloat?) -> some View {
@@ -136,24 +441,24 @@ public struct Interactive3DViewportView: View {
                 lockedJointIDs: lockedJointIDs,
                 resetCameraToken: resetCameraToken,
                 onSelectJoint: { jID in
-                    selectedJointID = jID
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedJointID = jID
+                    }
                     if interactionMode == .orbit {
                         interactionMode = .dragJoint
                     }
                     ForgeHaptics.light()
                 },
                 onJointAngleChanged: { jID, newDeg in
-                    guard !lockedJointIDs.contains(jID) else { return }
-                    localJointAngles[jID] = newDeg
-                    coordinator.telemetryValues[jID] = .double(newDeg)
-                    dispatchJointToHardware(jointID: jID, value: newDeg)
+                    guard !lockedJointIDs.contains(jID),
+                          let spec = jointSpecs.first(where: { $0.id == jID }) else { return }
+                    applyJointUpdate(spec: spec, newDisplayAngle: newDeg, sendNow: true)
                 },
                 onIKSolved: { updatedJoints in
                     for j in updatedJoints where !j.isLocked {
-                        let deg = Double(j.angleDeg)
-                        localJointAngles[j.id] = deg
-                        coordinator.telemetryValues[j.id] = .double(deg)
-                        dispatchJointToHardware(jointID: j.id, value: deg)
+                        if let spec = jointSpecs.first(where: { $0.id == j.id }) {
+                            applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), sendNow: true)
+                        }
                     }
                 }
             )
@@ -161,10 +466,9 @@ public struct Interactive3DViewportView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(ForgeTheme.accent.opacity(interactionMode == .orbit ? 0.16 : 0.55), lineWidth: interactionMode == .orbit ? 1 : 2)
+                    .strokeBorder(ForgeTheme.accent.opacity(interactionMode == .orbit ? 0.18 : 0.60), lineWidth: interactionMode == .orbit ? 1 : 2)
             )
 
-            // Subtle HUD hint overlay
             Text(hudHintText)
                 .font(.caption2.monospaced())
                 .padding(.horizontal, 8)
@@ -178,14 +482,14 @@ public struct Interactive3DViewportView: View {
     private var hudHintText: String {
         switch interactionMode {
         case .orbit:
-            return jointSpecs.isEmpty ? "单指旋转视角 · 双指缩放" : "单指旋转视角 · 点选 3D 关节可进入拖拽"
+            return jointSpecs.isEmpty ? "官方 STL 3D 模型 · 单指旋转 / 双指缩放" : "点击 3D 任意关节即弹出精密调控面板"
         case .dragJoint:
             if let sel = selectedJointID {
                 let locked = lockedJointIDs.contains(sel)
                 let val = mergedJointAngles()[sel] ?? 0
                 return locked ? "🔒 \(sel.uppercased()) 已锁定" : "拖动调节 \(sel.uppercased()): \(String(format: "%.1f°", val))"
             }
-            return "点击 3D 关节球或下方胶囊选中关节"
+            return "点选 3D 关节开始直接拖拽"
         case .dragIK:
             return lockedJointIDs.isEmpty
                 ? "拖动 3D 画面驱动末端逆运动学 (IK)"
@@ -193,10 +497,12 @@ public struct Interactive3DViewportView: View {
         }
     }
 
+    // MARK: - Joint Lock & Quick Selection Strip
+
     private var jointLockBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("关节选中 & 锁定（🔒 固定后拖动 3D 不被带动）")
+                Text("全部关节（点选调参 · 点 🔒 锁定不受 IK 带动）")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -218,8 +524,9 @@ public struct Interactive3DViewportView: View {
 
                         HStack(spacing: 4) {
                             Button {
-                                selectedJointID = spec.id
-                                if interactionMode == .orbit { interactionMode = .dragJoint }
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    selectedJointID = spec.id
+                                }
                                 ForgeHaptics.light()
                             } label: {
                                 Text("\(spec.id.uppercased()) \(String(format: "%.0f°", deg))")
@@ -228,11 +535,7 @@ public struct Interactive3DViewportView: View {
                             .buttonStyle(.plain)
 
                             Button {
-                                if isLocked {
-                                    lockedJointIDs.remove(spec.id)
-                                } else {
-                                    lockedJointIDs.insert(spec.id)
-                                }
+                                if isLocked { lockedJointIDs.remove(spec.id) } else { lockedJointIDs.insert(spec.id) }
                                 ForgeHaptics.medium()
                             } label: {
                                 Image(systemName: isLocked ? "lock.fill" : "lock.open")
@@ -246,12 +549,12 @@ public struct Interactive3DViewportView: View {
                         .background(
                             isLocked
                                 ? ForgeTheme.warning.opacity(0.18)
-                                : (isSelected ? ForgeTheme.success.opacity(0.20) : Color.primary.opacity(0.06))
+                                : (isSelected ? ForgeTheme.success.opacity(0.22) : Color.primary.opacity(0.06))
                         )
                         .clipShape(Capsule())
                         .overlay(
                             Capsule().strokeBorder(
-                                isLocked ? ForgeTheme.warning.opacity(0.6) : (isSelected ? ForgeTheme.success.opacity(0.7) : Color.clear),
+                                isLocked ? ForgeTheme.warning.opacity(0.65) : (isSelected ? ForgeTheme.success.opacity(0.75) : Color.clear),
                                 lineWidth: 1
                             )
                         )
@@ -259,6 +562,12 @@ public struct Interactive3DViewportView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Helpers
+
+    private func tuningFor(_ spec: JointAxisSpec) -> JointTuningParams {
+        tuningMap[spec.id] ?? JointTuningParams(spec: spec)
     }
 
     private func seedInitialAngles() {
@@ -283,22 +592,32 @@ public struct Interactive3DViewportView: View {
         return result
     }
 
-    private func dispatchJointToHardware(jointID: String, value: Double) {
-        let syntheticWidget = WidgetSpec(
-            id: "scene3d_joint_\(jointID)",
-            type: .jointGroup,
-            title: "3D Joint",
-            action: jointAction,
-            target: jointTarget
-        )
-        coordinator.triggerWidget(
-            syntheticWidget,
-            value: .object(["joint": .string(jointID), "value": .double(value)])
-        )
+    private func applyJointUpdate(spec: JointAxisSpec, newDisplayAngle: Double, sendNow: Bool) {
+        let tuning = tuningFor(spec)
+        let clamped = max(tuning.minLimit, min(tuning.maxLimit, newDisplayAngle))
+        localJointAngles[spec.id] = clamped
+        coordinator.telemetryValues[spec.id] = .double(clamped)
+        if let bk = spec.bindKey {
+            coordinator.telemetryValues[bk] = .double(clamped)
+        }
+        if sendNow {
+            let hwAngle = tuning.toHardwareAngle(displayAngle: clamped)
+            let synthetic = WidgetSpec(
+                id: "scene3d_joint_\(spec.id)",
+                type: .jointGroup,
+                title: spec.label,
+                action: jointAction,
+                target: jointTarget
+            )
+            coordinator.triggerWidget(
+                synthetic,
+                value: .object(["joint": .string(spec.id), "value": .double(hwAngle)])
+            )
+        }
     }
 }
 
-// MARK: - SceneKit UIViewRepresentable with Tap HitTest + Direct Joint Drag + Constrained CCD IK
+// MARK: - SceneKit UIViewRepresentable
 
 private struct SceneKitRepresentable: UIViewRepresentable {
     let modelType: Model3DType
@@ -313,16 +632,14 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let onJointAngleChanged: (String, Double) -> Void
     let onIKSolved: ([KinematicJoint]) -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         view.antialiasingMode = .multisampling4X
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
-        view.backgroundColor = UIColor(red: 0.045, green: 0.068, blue: 0.115, alpha: 1.0)
+        view.backgroundColor = UIColor(red: 0.055, green: 0.078, blue: 0.125, alpha: 1.0)
 
         let rig = Robot3DSceneRig(modelType: modelType)
         context.coordinator.rig = rig
@@ -380,9 +697,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         private var dragStartAngle: Double = 0
         private var dragStartIKTarget: SIMD3<Float> = .zero
 
-        init(parent: SceneKitRepresentable) {
-            self.parent = parent
-        }
+        init(parent: SceneKitRepresentable) { self.parent = parent }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
             guard let view = scnView else { return }
@@ -392,8 +707,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                 var node: SCNNode? = hit.node
                 while let n = node {
                     if let name = n.name, name.hasPrefix("joint:") {
-                        let jID = String(name.dropFirst("joint:".count))
-                        parent.onSelectJoint(jID)
+                        parent.onSelectJoint(String(name.dropFirst("joint:".count)))
                         return
                     }
                     node = n.parent
@@ -430,16 +744,12 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                     currentValues: parent.jointAngles,
                     lockedIDs: parent.lockedJointIDs
                 )
-
                 if gesture.state == .began {
-                    let fk = IKSolver.forwardKinematics(joints: chain, basePosition: basePos)
-                    dragStartIKTarget = fk.endEffectorPosition
+                    dragStartIKTarget = IKSolver.forwardKinematics(joints: chain, basePosition: basePos).endEffectorPosition
                 } else if gesture.state == .changed || gesture.state == .ended {
-                    let dx = Float(translation.x) * 0.0045
-                    let dy = Float(-translation.y) * 0.0045
                     let target = SIMD3<Float>(
-                        max(-1.6, min(1.6, dragStartIKTarget.x + dx)),
-                        max(0.15, min(2.2, dragStartIKTarget.y + dy)),
+                        max(-1.2, min(1.2, dragStartIKTarget.x + Float(translation.x) * 0.004)),
+                        max(0.12, min(1.5, dragStartIKTarget.y - Float(translation.y) * 0.004)),
                         dragStartIKTarget.z
                     )
                     let solved = IKSolver.solveCCD(joints: chain, targetWorld: target, basePosition: basePos)
