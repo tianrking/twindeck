@@ -1,0 +1,60 @@
+name: iOS Kinematics & CLI CI
+
+on:
+  push:
+    branches: [ main, 'feat/**', 'release/**' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  go-cli-tests:
+    name: Go CLI Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Run Go CLI unit tests
+        working-directory: tools/bleforge-cli
+        run: go test -v ./...
+
+  ios-xcode-ci:
+    name: iOS Build & Unit Tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Select available iOS Simulator
+        id: sim
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for rt, devs in sorted(data['devices'].items(), reverse=True):
+              if 'iOS' not in rt: continue
+              for name in ['iPhone 16 Pro', 'iPhone 16', 'iPhone 15 Pro', 'iPhone 15']:
+                  for d in devs:
+                      if d.get('isAvailable') and d.get('name') == name:
+                          print(d['udid']); sys.exit(0)
+          for rt, devs in sorted(data['devices'].items(), reverse=True):
+              if 'iOS' not in rt: continue
+              for d in devs:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      print(d['udid']); sys.exit(0)
+          ")
+          echo "Selected Simulator UDID: $SIM_ID"
+          echo "udid=$SIM_ID" >> "$GITHUB_OUTPUT"
+      - name: Run xcodebuild unit tests
+        run: |
+          xcodebuild test \
+            -project BleForge.xcodeproj \
+            -scheme BleForge \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Run Go CLI tests on macOS
+        working-directory: tools/bleforge-cli
+        run: go test ./...
