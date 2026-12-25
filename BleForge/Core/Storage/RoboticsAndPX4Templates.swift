@@ -31,6 +31,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 多旋翼 (Quad / Hexa / Octo)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .multicopter,
             description: "PX4 多旋翼飞控调试台：人工地平线、Mode 2 双摇杆、飞行模式切换、ARM/起飞/降落与真实 MAVLink v2 协议",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -87,6 +88,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 经典固定翼 (Plane / Flying Wing)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .fixedWing,
             description: "PX4 固定翼/飞翼飞控：副翼/升降舵/方向舵/襟翼舵面微调组、空速/高度监控、盘旋/返航与 MAVLink v2",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -163,6 +165,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 垂起 VTOL / 倾转旋翼",
             version: "1.0.0",
             category: px4Category,
+            model3D: .vtol,
             description: "PX4 Standard VTOL / Tailsitter / Tiltrotor：旋翼 ↔ 固定翼一键过渡 (DO_VTOL_TRANSITION)、倾转舵调试与姿态仪",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -229,6 +232,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 无人直升机 (Helicopter)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .helicopter,
             description: "PX4 单旋翼直升机飞控：总距/周期变距双摇杆、十字盘 3 舵机 + 尾舵微调、姿态仪与 MAVLink v2",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -295,6 +299,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 无人车 (UGV Rover)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .rover,
             description: "PX4 阿克曼/差速/麦轮无人车：油门转向摇杆、航点/定速/返航模式与 MAVLink v2 协议",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -348,6 +353,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 无人船 (USV Boat)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .usv,
             description: "PX4 水面无人艇：双推进器差速/舵机控制、航向与横摇监控、定泊 Loiter / 自动测绘航线 / 返航",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -399,6 +405,7 @@ public enum RoboticsAndPX4Templates {
             name: "PX4 水下潜航器 (UUV / BlueROV2)",
             version: "1.0.0",
             category: px4Category,
+            model3D: .uuv,
             description: "PX4 6-DOF 水下机器人：潜浮/偏航与前后/横移双摇杆、定深模式、水下照明灯 PWM、机械抓手与深度姿态仪",
             runtime: .lua,
             deviceFilter: DeviceFilter(

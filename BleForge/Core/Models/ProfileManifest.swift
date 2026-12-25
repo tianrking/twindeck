@@ -18,6 +18,7 @@ public enum WidgetType: String, Codable, Sendable {
     case dpad
     case joystick
     case attitude
+    case scene3d = "scene3d"
     case jointGroup = "joint_group"
     case modePicker = "mode_picker"
     case value
@@ -25,6 +26,56 @@ public enum WidgetType: String, Codable, Sendable {
     case chart
     case input
     case console
+}
+
+public enum Model3DType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case arm7 = "arm7"
+    case arm6 = "arm6"
+    case humanoid = "humanoid"
+    case quadruped = "quadruped"
+    case hand = "hand"
+    case rover = "rover"
+    case multicopter = "multicopter"
+    case fixedWing = "fixed_wing"
+    case vtol = "vtol"
+    case helicopter = "helicopter"
+    case usv = "usv"
+    case uuv = "uuv"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .arm7: return "7 轴机械臂 (Franka)"
+        case .arm6: return "6 轴机械臂 (UR)"
+        case .humanoid: return "双足人形机器人"
+        case .quadruped: return "12 轴四足机器狗"
+        case .hand: return "五指灵巧手"
+        case .rover: return "移动底盘 / Rover"
+        case .multicopter: return "PX4 多旋翼无人机"
+        case .fixedWing: return "PX4 固定翼飞机"
+        case .vtol: return "PX4 垂起 VTOL"
+        case .helicopter: return "PX4 无人直升机"
+        case .usv: return "PX4 无人船 USV"
+        case .uuv: return "PX4 水下潜航器 UUV"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .arm7, .arm6: return "wrench.and.screwdriver.fill"
+        case .humanoid: return "figure.walk"
+        case .quadruped: return "pawprint.fill"
+        case .hand: return "hand.raised.fingers.spread.fill"
+        case .rover: return "car.fill"
+        case .multicopter: return "airplane.circle.fill"
+        case .fixedWing: return "airplane"
+        case .vtol: return "airplane.departure"
+        case .helicopter: return "fanblades.fill"
+        case .usv: return "ferry.fill"
+        case .uuv: return "water.waves"
+        }
+    }
 }
 
 public enum ButtonStyleKind: String, Codable, Sendable {
@@ -179,6 +230,7 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
     public var altitudeKey: String?
     public var joints: [JointAxisSpec]?
     public var modes: [ModeOptionSpec]?
+    public var model3D: Model3DType?
 
     public init(
         id: String,
@@ -215,7 +267,8 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
         yawKey: String? = nil,
         altitudeKey: String? = nil,
         joints: [JointAxisSpec]? = nil,
-        modes: [ModeOptionSpec]? = nil
+        modes: [ModeOptionSpec]? = nil,
+        model3D: Model3DType? = nil
     ) {
         self.id = id
         self.type = type
@@ -252,6 +305,7 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
         self.altitudeKey = altitudeKey
         self.joints = joints
         self.modes = modes
+        self.model3D = model3D
     }
 }
 
@@ -275,6 +329,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var version: String
     public var category: String?
+    public var model3D: Model3DType?
     public var description: String?
     public var runtime: ScriptRuntimeKind
     public var deviceFilter: DeviceFilter?
@@ -287,6 +342,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         name: String,
         version: String = "1.0.0",
         category: String? = nil,
+        model3D: Model3DType? = nil,
         description: String? = nil,
         runtime: ScriptRuntimeKind = .lua,
         deviceFilter: DeviceFilter? = nil,
@@ -298,11 +354,36 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         self.name = name
         self.version = version
         self.category = category
+        self.model3D = model3D
         self.description = description
         self.runtime = runtime
         self.deviceFilter = deviceFilter
         self.gatt = gatt
         self.pages = pages
+    }
+
+    /// Aggregates all joint axis definitions across pages so the 3D digital twin viewport
+    /// can synchronize and lock every articulated joint automatically.
+    public func allJointSpecs() -> [JointAxisSpec] {
+        var seen = Set<String>()
+        var specs: [JointAxisSpec] = []
+        for p in pages {
+            for w in p.widgets where w.type == .jointGroup {
+                for j in (w.joints ?? []) where seen.insert(j.id).inserted {
+                    specs.append(j)
+                }
+            }
+        }
+        return specs
+    }
+
+    public func primaryJointActionAndTarget() -> (action: String, target: String) {
+        for p in pages {
+            for w in p.widgets where w.type == .jointGroup {
+                return (w.action ?? "set_joint", w.target ?? "tx")
+            }
+        }
+        return ("set_joint", "tx")
     }
 }
 

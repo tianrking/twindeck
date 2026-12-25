@@ -15,6 +15,7 @@ public enum BuiltinTemplates {
             name: "机器人底盘调试台 (Lua 5.4)",
             version: "1.0.0",
             category: "基础与通用",
+            model3D: .rover,
             description: "差速机器人遥控、PID/速度滑块调节、CRC-16 帧编解码与 IMU/电池实时双通道波形",
             runtime: .lua,
             deviceFilter: DeviceFilter(

@@ -22,6 +22,14 @@ public struct WidgetRendererView: View {
             VirtualJoystickWidget(coordinator: coordinator, widget: widget)
         case .attitude:
             AttitudeHorizonWidget(coordinator: coordinator, widget: widget)
+        case .scene3d:
+            Interactive3DViewportView(
+                coordinator: coordinator,
+                modelType: widget.model3D ?? coordinator.activePackage.manifest.model3D ?? .arm7,
+                jointSpecs: widget.joints ?? coordinator.activePackage.manifest.allJointSpecs(),
+                jointAction: widget.action ?? "set_joint",
+                jointTarget: widget.target ?? "tx"
+            )
         case .jointGroup:
             JointGroupWidget(coordinator: coordinator, widget: widget)
         case .modePicker:

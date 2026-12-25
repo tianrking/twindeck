@@ -282,6 +282,10 @@ public struct JointGroupWidget: View {
                         for j in joints {
                             let def = j.defaultValue ?? 0
                             targets[j.id] = def
+                            coordinator.telemetryValues[j.id] = .double(def)
+                            if let bk = j.bindKey {
+                                coordinator.telemetryValues[bk] = .double(def)
+                            }
                             coordinator.triggerWidget(
                                 widget,
                                 value: .object(["joint": .string(j.id), "value": .double(def)])
@@ -294,7 +298,11 @@ public struct JointGroupWidget: View {
                 }
 
                 ForEach(joints) { joint in
-                    let currentTarget = targets[joint.id] ?? joint.defaultValue ?? 0
+                    let currentTarget = joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
+                        ?? coordinator.telemetryValues[joint.id]?.doubleValue
+                        ?? targets[joint.id]
+                        ?? joint.defaultValue
+                        ?? 0
                     let feedback = joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
                     let unit = joint.unit ?? "°"
 
@@ -321,7 +329,13 @@ public struct JointGroupWidget: View {
                         Slider(
                             value: Binding(
                                 get: { currentTarget },
-                                set: { targets[joint.id] = $0 }
+                                set: { val in
+                                    targets[joint.id] = val
+                                    coordinator.telemetryValues[joint.id] = .double(val)
+                                    if let bk = joint.bindKey {
+                                        coordinator.telemetryValues[bk] = .double(val)
+                                    }
+                                }
                             ),
                             in: joint.min...joint.max,
                             step: joint.step ?? 1,

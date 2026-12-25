@@ -3,6 +3,7 @@ import SwiftUI
 public struct DashboardView: View {
     @ObservedObject var coordinator: AppCoordinator
     @State private var showGuideSheet = false
+    @State private var show3DTwin = true
 
     public var body: some View {
         NavigationStack {
@@ -12,6 +13,17 @@ public struct DashboardView: View {
 
                     if let banner = coordinator.activeBanner {
                         hotReloadBanner(banner)
+                    }
+
+                    if show3DTwin, let model3D = coordinator.activePackage.manifest.model3D {
+                        let pair = coordinator.activePackage.manifest.primaryJointActionAndTarget()
+                        Interactive3DViewportView(
+                            coordinator: coordinator,
+                            modelType: model3D,
+                            jointSpecs: coordinator.activePackage.manifest.allJointSpecs(),
+                            jointAction: pair.action,
+                            jointTarget: pair.target
+                        )
                     }
 
                     if coordinator.activePackage.manifest.pages.count > 1 {
@@ -33,10 +45,23 @@ public struct DashboardView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showGuideSheet = true
-                    } label: {
-                        Image(systemName: "info.circle")
+                    HStack(spacing: 12) {
+                        Button {
+                            showGuideSheet = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                        }
+                        if coordinator.activePackage.manifest.model3D != nil {
+                            Button {
+                                withAnimation(.spring(response: 0.25)) {
+                                    show3DTwin.toggle()
+                                }
+                                ForgeHaptics.light()
+                            } label: {
+                                Image(systemName: show3DTwin ? "cube.fill" : "cube")
+                                    .foregroundStyle(show3DTwin ? ForgeTheme.accent : .secondary)
+                            }
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -244,7 +269,7 @@ public struct DashboardView: View {
             return span >= 2
         }
         switch widget.type {
-        case .chart, .dpad, .console, .input, .slider, .toggle, .attitude, .jointGroup, .modePicker:
+        case .chart, .dpad, .console, .input, .slider, .toggle, .attitude, .scene3d, .jointGroup, .modePicker:
             return true
         case .button, .value, .status, .joystick:
             return false

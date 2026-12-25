@@ -25,6 +25,7 @@ public enum NvidiaRobotTemplates {
             name: "Franka Emika Panda / FR3 (7-DOF)",
             version: "1.0.0",
             category: category,
+            model3D: .arm7,
             description: "NVIDIA Isaac 标准 7 轴冗余机械臂：panda_joint1~7 真实关节限位、平行夹爪 (0~80mm)、笛卡尔/关节模式与阻抗示教",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -116,6 +117,7 @@ public enum NvidiaRobotTemplates {
             name: "Universal Robots UR10 / UR5e (6-DOF)",
             version: "1.0.0",
             category: category,
+            model3D: .arm6,
             description: "NVIDIA Isaac Sim 工业协作臂：shoulder_pan/lift/elbow/wrist_1~3 (±360°)、真空吸盘/夹爪与 Freedrive 示教",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -183,6 +185,7 @@ public enum NvidiaRobotTemplates {
             name: "GR00T / Unitree G1 & H1 人形机器人",
             version: "1.0.0",
             category: category,
+            model3D: .humanoid,
             description: "NVIDIA Project GR00T & Isaac Lab 标准双足人形：全身上/下肢关节控制、VLA 策略切换、双摇杆运控与躯干平衡仪",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -335,6 +338,7 @@ public enum NvidiaRobotTemplates {
             name: "ANYmal-C / Go2 / Spot 四足 (12-DOF)",
             version: "1.0.0",
             category: category,
+            model3D: .quadruped,
             description: "NVIDIA Isaac Lab 全 12 自由度四足（LF/RF/LH/RH × HAA/HFE/KFE）、RL 越障/爬楼策略、全向双摇杆与车身高度",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -482,6 +486,7 @@ public enum NvidiaRobotTemplates {
             name: "Shadow / Allegro 灵巧手 (Dexterous)",
             version: "1.0.0",
             category: category,
+            model3D: .hand,
             description: "NVIDIA Isaac 灵巧手控制：五指关节协同弯曲/外展控制 + OPEN / POWER / PINCH / IN-HAND 预设抓握手势",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -549,6 +554,7 @@ public enum NvidiaRobotTemplates {
             name: "Nova Carter / Kaya / JetBot AMR",
             version: "1.0.0",
             category: category,
+            model3D: .rover,
             description: "NVIDIA Isaac ROS / Nav2 移动机器人：全向/差速 cmd_vel 双摇杆、Nav2 自动导航/建图模式与底盘姿态遥测",
             runtime: .lua,
             deviceFilter: DeviceFilter(
