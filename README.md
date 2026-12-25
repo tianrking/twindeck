@@ -115,6 +115,44 @@ Building embedded hardware, robots, or PX4 vehicles shouldn't require rebuilding
 
 ---
 
+## Supported 3D Mesh Formats & Lua 5.4.7 Examples
+
+### 3D Mesh & Kinematics Formats (`STLMeshLoader` + `URDFParser`)
+| Format | Support | Key Details |
+| :--- | :--- | :--- |
+| **Binary `.stl`** *(Recommended)* | Full | Standard 80-byte header + `uint32` LE count + `N × 50B` facets (`size == 84 + 50*N`). Fastest load & smallest `.tdpkg`. |
+| **ASCII `.stl`** | Full | Standard UTF-8 `solid ... vertex x y z ... endsolid` automatic fallback. |
+| **Wavefront `.obj`** | Full | Parses `v` & `f` (triangles, quads, convex n-gons; `v/vt/vn` & negative indices). Colors set via URDF `<material>` / `customRig` (`.mtl` ignored). |
+| **ROS `robot.urdf` & `customRig` JSON** | Full | `revolute`, `continuous`, `prismatic`, `fixed` joints + `<box>`, `<cylinder>`, `<sphere>`. Units in **meters** (Z-up, `rpy` in radians); auto geometric normal recomputation + double-sided PBR. |
+| **`.dae` / `.usd` / `.glb` / `.fbx`** | Convert first | Export to Binary `.stl` or `.obj` in Blender/MeshLab (`twindeck watch`/`pack` auto-bundles `*.urdf`, `*.stl`, and `*.obj` from root & `meshes/`). |
+
+### Embedded Lua 5.4.7 Runtime & Examples
+- **Exact Version**: Official **Lua 5.4.7** (`LUA_VERSION_NUM = 504`, C runtime embedded in `ThirdParty/CLua/`) with full `string.pack` / `string.unpack` binary struct support and 64-bit bitwise operators (`& | ~ << >> //`).
+- **Sandbox**: `base` (stripped), `table`, `string`, `math`, `utf8`, `coroutine` enabled; `os`, `io`, `package`, `debug`, `load`, `dofile`, `loadfile`, `require`, and bytecode loading disabled; 200k load / 250k per-call instruction guard.
+- **Host Helpers (`bleforge.*`)**: `crc16` (MODBUS), `crc16Mavlink(bytes, crcExtra)`, `crc8` (MAXIM), `toHex`, `fromHex`, `log` / `print` (accept both 1-based byte tables and `string.pack` binary strings).
+
+```lua
+-- Minimal Lua 5.4.7 codec: encode 3D joint drag -> BLE frame, decode -> animate 3D twin
+function encode(action, value, state)
+  if action == "set_joint" and type(value) == "table" then
+    local body = string.pack("<BBh", 0xAA, 0x40, math.floor((tonumber(value.value) or 0) * 10))
+    return { target = "tx", bytes = body .. string.pack("<H", bleforge.crc16(body)) }
+  end
+end
+
+function decode(alias, bytes, state)
+  if #bytes < 5 or bytes[1] ~= 0x55 then return nil end
+  local raw = string.char(table.unpack(bytes))
+  local _, deg10, crc = string.unpack("<BhH", raw)
+  if bleforge.crc16(raw:sub(1, 3)) ~= crc then return nil end
+  return { j1_yaw = deg10 / 10.0 }
+end
+```
+
+👉 **5 complete runnable samples** (Custom URDF + STL, 6-DOF Arm, PX4 MAVLink v2, Robot Chassis, JS Sensor Hub): see **[samples/README.md](samples/README.md)** and **[docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)**.
+
+---
+
 ## System Architecture
 
 ```mermaid
@@ -162,7 +200,7 @@ xcodegen generate
 open BleForge.xcodeproj
 ```
 
-Run the full **38-test iOS unit test suite**:
+Run the full **40-test iOS unit test suite**:
 ```bash
 xcodebuild test -project BleForge.xcodeproj -scheme BleForge \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' CODE_SIGNING_ALLOWED=NO
@@ -219,10 +257,10 @@ go build -o twindeck .
 │   │   └── Storage/                    # 18 built-in templates, ProfileStore & iCloud sync
 │   ├── UI/                             # 4 core tabs, SceneKit 3D engine, Pro paywall & Settings
 │   └── Resources/                      # 66 official STLs, 102 URDF catalog, 8 .lproj, AppIcon, StoreKit
-├── BleForgeTests/                      # 38 automated iOS unit & live-hub integration tests
+├── BleForgeTests/                      # 40 automated iOS unit & live-hub integration tests
 ├── ThirdParty/CLua/                    # Sandboxed Lua 5.4.7 C runtime
 ├── tools/bleforge-cli/                 # Zero-dependency Go PC CLI & unit tests
-├── samples/                            # 4 end-to-end sample projects (incl. custom-urdf-robot)
+├── samples/                            # 5 end-to-end sample projects + STL/URDF & Lua 5.4.7 guide
 ├── firmware/esp32_self_describing_demo/# ESP32 Channel 2 reference firmware
 └── docs/                               # PROFILE_SPEC.md, logo, and real App Store screenshots
 ```

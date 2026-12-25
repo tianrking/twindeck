@@ -115,7 +115,8 @@ func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
 			if e.IsDir() {
 				continue
 			}
-			if strings.EqualFold(filepath.Ext(e.Name()), ".stl") {
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if ext == ".stl" || ext == ".obj" {
 				if b, err := os.ReadFile(filepath.Join(searchDir, e.Name())); err == nil {
 					assets[e.Name()] = b
 				}

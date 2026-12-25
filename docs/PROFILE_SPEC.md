@@ -1,46 +1,101 @@
-# BleForge 配置与通信协议规范 (v1)
+# TwinDeck Configuration, 3D Mesh (STL / OBJ / URDF) & Lua 5.4.7 Protocol Specification (v1)
 
-BleForge 采用 **“声明式 UI 清单 (JSON) + 沙盒脚本 (Lua 5.4 / JavaScript)”** 的双层驱动架构，确保一份配置即可在不更新 App 的前提下完成任意 BLE 硬件/机器人的调试与控制。
+TwinDeck (`eu.w0x7ce.twindeck`) uses a **Declarative UI Manifest (JSON) + Sandboxed Codec Script (Lua 5.4.7 / JavaScript) + Dynamic 3D Kinematics (URDF / customRig + STL / OBJ)** architecture so you can control and debug any BLE hardware or robot without recompiling the iOS app.
 
 ---
 
-## 1. 配置包目录与 `.blepkg` 单文件格式
+## 1. Project Directory Layout & `.tdpkg` / `.blepkg` Bundle Format
 
-开发期目录结构（可直接放进硬件固件 Git 仓库）：
+Development directory layout (commit directly alongside your embedded firmware):
 
 ```text
 my-robot-panel/
-├── manifest.json          # 必填：设备过滤、GATT 别名、UI 页面与组件
-└── protocol.lua           # 可选（或 protocol.js）：协议编解码与自动化脚本
+├── manifest.json          # Required: device filter, GATT aliases, UI pages & widgets
+├── protocol.lua           # Optional (or protocol.js): BLE packet encode/decode script
+├── robot.urdf             # Optional (or any *.urdf): standard ROS URDF kinematic tree
+└── meshes/                # Optional: Binary STL, ASCII STL, or Wavefront OBJ meshes
+    ├── base_link.stl
+    └── arm_link1.obj
 ```
 
-单文件分发格式 **`.blepkg`**（UTI: `eu.w0x7ce.bleforge.profile`）：
-- 内容为 UTF-8 JSON（可选经过 RFC 1952 GZIP 压缩，App 与 CLI 自动根据魔数 `0x1F 0x8B` 识别压缩与未压缩包）：
+Single-file portable bundle format **`.tdpkg`** (legacy `.blepkg` also supported; UTType: `eu.w0x7ce.twindeck.profile`):
+- UTF-8 JSON (optionally RFC 1952 GZIP compressed; both the iOS app and Go CLI auto-detect compression via magic bytes `0x1F 0x8B`):
   ```json
   {
     "formatVersion": 1,
     "manifest": { ... },
     "script": "...",
-    "revision": "20261225-01",
-    "updatedAt": "2026-12-25T14:50:00Z",
-    "source": "lan|relay|mqtt|ble_self_describing|file|builtin"
+    "urdf": "<?xml version=\"1.0\"?><robot ...>...</robot>",
+    "assets": {
+      "base_link.stl": "<base64-encoded-binary-or-ascii-stl>",
+      "arm_link1.obj": "<base64-encoded-wavefront-obj>"
+    },
+    "revision": "20261225-184500",
+    "updatedAt": "2026-12-25T18:45:00Z",
+    "source": "lan|relay|mqtt|ble_self_describing|file|icloud|builtin"
   }
   ```
 
 ---
 
-## 2. `manifest.json` 规范
+## 2. Supported 3D Mesh Formats (STL / OBJ) & Dynamic URDF Specification
+
+TwinDeck's native `STLMeshLoader` and `URDFParser` have **zero external dependencies** and parse meshes directly from in-memory bundle `assets` (or built-in official STLs).
+
+### 2.1 Supported & Unsupported 3D Formats
+
+| Format | Extension | Support | Notes |
+| :--- | :--- | :--- | :--- |
+| **Binary STL** *(Recommended)* | `.stl` | Full | Standard 80-byte header + `uint32` little-endian triangle count + `count × 50` bytes (`12B normal + 3×12B float32 vertices + 2B attribute`). Strict size check: `fileSize == 84 + triCount * 50`. Smallest size & fastest load. |
+| **ASCII STL** | `.stl` | Full | UTF-8 `solid ... facet normal ... vertex x y z ... endsolid`. Automatically falls back to ASCII parsing when Binary header check does not match. |
+| **Wavefront OBJ** | `.obj` | Full | Parses `v x y z` vertices and `f` faces (triangles, quads, convex n-gons via fan triangulation; supports positive/negative indices and `v/vt/vn` syntax). External `.mtl` texture maps are not loaded — set colors in URDF `<material>` or `customRig`. |
+| **URDF Geometric Primitives** | XML / JSON | Full | `<box size="x y z"/>`, `<cylinder radius="r" length="l"/>` (auto-aligned from URDF Z-axis to SceneKit Y-axis), `<sphere radius="r"/>`. |
+| **COLLADA / USD / glTF / FBX** | `.dae`, `.usd`, `.glb`, `.fbx` | Not Supported | Convert to **Binary `.stl`** or **`.obj`** in Blender / MeshLab / `assimp`. (The Online Model Hub automatically tries sibling `.stl`/`.obj` meshes when an upstream URDF references `.dae`.) |
+
+### 2.2 Rendering, Units, Coordinates & Asset Path Resolution
+
+- **Automatic Geometric Normal Recomputation**: Every triangle normal is recomputed via `(v1 - v0) × (v2 - v0)` to prevent dark/inverted faces commonly found in CAD-exported STL files, and materials render double-sided with 360° shadow-free PBR lighting.
+- **Units**: Standard ROS URDF **meters** (`1.0 = 1 m`). If your CAD software exported in millimeters, apply `<mesh filename="meshes/part.stl" scale="0.001 0.001 0.001"/>` in URDF or `"scale": [0.001, 0.001, 0.001]` in `customRig`.
+- **Coordinate Convention**:
+  - URDF defaults to **Z-up** (`upAxis: "z"`). Orientation `rpy="r p y"` (in **radians**) follows standard URDF extrinsic ZYX / intrinsic XYZ: `Rz(yaw) * Ry(pitch) * Rx(roll)`.
+  - In `manifest.customRig` JSON, you may set `"upAxis": "y"` for SceneKit native Y-up coordinates.
+- **Mesh Filename Lookup Order** (case-insensitive):
+  1. Exact path string in `package.assets` (e.g. `meshes/base_plate.stl`)
+  2. Basename only in `package.assets` (e.g. `base_plate.stl` — so ROS `package://my_bot/meshes/base_plate.stl` works seamlessly!)
+  3. Stem without extension in `package.assets` (e.g. `base_plate`)
+  4. Built-in 66 bundled official robot STLs inside the app
+  5. Fallback chamfered indicator box if missing
+- **CLI Auto-Packaging**: `twindeck watch`, `push`, and `pack` automatically pick up `robot.urdf` (or the first `*.urdf` in the folder) and all `.stl` / `.obj` files in both the project root and `meshes/` subdirectory.
+- **Performance Tip**: Keep total robot mesh complexity under ~50,000 triangles (decimate high-poly CAD meshes in Blender/MeshLab) for instant LAN/BLE hot-reload and silky 60fps IK on mobile.
+
+### 2.3 Dynamic Kinematics (`robot.urdf` or `manifest.customRig`)
+
+Supported joint types (`<joint type="...">`):
+- `revolute` — bounded rotational joint (`<limit lower="..." upper="..."/>` in radians in URDF; converted to degrees in the UI)
+- `continuous` — unbounded rotational joint (`-180°..180°` default range, or passive wheel/rotor when tagged with `role`)
+- `prismatic` — linear sliding joint (e.g. parallel gripper jaws, limit in meters)
+- `fixed` — rigid structural attachment
+
+Optional TwinDeck URDF extension attributes:
+- `<robot name="..." ik_tip="tip_link" vehicle_control="true">` — explicitly selects the end-effector link for generic multi-axis CCD IK, or enables direct 3D vehicle dragging.
+- `<joint ... label="Base Yaw" role="rotor|wheel|tilt_pod|gripper_left|gripper_right">` — custom display label and automated animation/control behavior.
+
+---
+
+## 3. `manifest.json` Schema
 
 ```json
 {
   "schemaVersion": 1,
   "id": "eu.w0x7ce.sample.robot",
-  "name": "四足/差速机器人调试台",
+  "name": "Custom URDF Robot Workbench",
   "version": "1.0.0",
-  "description": "差速底盘控制 + IMU/电池实时波形",
+  "category": "Dynamic URDF / Custom",
+  "model3D": "custom",
+  "description": "Differential chassis + 3D URDF arm + IMU telemetry",
   "runtime": "lua",
   "deviceFilter": {
-    "namePrefixes": ["BF-Robot", "ESP32-Bot"],
+    "namePrefixes": ["TD-Robot", "ESP32-Bot"],
     "serviceUUIDs": ["BF000100-7CE0-4B1E-8F00-000000000001"]
   },
   "gatt": {
@@ -58,7 +113,7 @@ my-robot-panel/
   "pages": [
     {
       "id": "control",
-      "title": "控制面板",
+      "title": "Control Panel",
       "icon": "gamecontroller.fill",
       "widgets": [ ... ]
     }
@@ -66,87 +121,157 @@ my-robot-panel/
 }
 ```
 
-### 支持的组件 (`type`)
-| `type` | 用途 | 关键属性 |
+### Supported Widgets (`type`)
+| `type` | Purpose | Key Properties |
 | :--- | :--- | :--- |
-| `button` | 触发动作/发送指令 | `action`, `payloadHex`（纯配置免脚本）, `target`, `style` (`primary`/`danger`/`secondary`), `span` (1 或 2) |
-| `toggle` | 开关控制 | `action`, `bindKey`, `target` |
-| `slider` | 连续参数调节（PWM/速度/PID） | `action`, `bindKey`, `min`, `max`, `step`, `unit`, `target` |
-| `dpad` | 方向键/机器人运动控制 | `action`, `target`（回调 `dir`: `up`/`down`/`left`/`right`/`stop`） |
-| `value` | 实时数值卡片 | `bindKey`, `unit`, `precision`, `span` |
-| `status` | 状态指示灯 | `bindKey`, `trueLabel`, `falseLabel` |
-| `chart` | 多通道实时折线图 | `channels` (`[{ key, label, color }]`), `maxPoints`, `unit` |
-| `input` | 自定义文本/HEX 输入发送器 | `action`, `target`, `placeholder`, `inputMode` (`utf8`/`hex`) |
-| `console` | 收发日志与解析流窗口 | `maxLines` |
+| `button` | Trigger action / send frame | `action`, `payloadHex` (no-code hex), `target`, `style` (`primary`/`danger`/`secondary`), `span` (1 or 2) |
+| `toggle` | Boolean switch | `action`, `bindKey`, `target` |
+| `slider` | Continuous numeric control | `action`, `bindKey`, `min`, `max`, `step`, `unit`, `target` |
+| `joystick` | Dual-axis stick (`{ x, y }` in `[-1, 1]`) | `action`, `target`, `selfCenter` |
+| `dpad` | Directional pad | `action`, `target` (`up`/`down`/`left`/`right`/`stop`) |
+| `joint_group` | Multi-joint slider panel | `joints` (`[{ id, label, min, max, unit, bindKey }]`), `action`, `target` |
+| `attitude` | Artificial horizon PFD | `rollKey`, `pitchKey`, `yawKey`, `altitudeKey` |
+| `value` | Live metric card | `bindKey`, `unit`, `precision`, `span` |
+| `status` | Live status indicator | `bindKey`, `trueLabel`, `falseLabel` |
+| `chart` | Multi-channel real-time plot | `channels` (`[{ key, label, color }]`), `maxPoints`, `unit` |
+| `input` | Custom UTF-8 / HEX frame sender | `action`, `target`, `placeholder`, `inputMode` (`utf8`/`hex`) |
+| `console` | Live TX/RX/script log view | `maxLines` |
 
 ---
 
-## 3. 双脚本沙盒 API（Lua 5.4 / JavaScript）
+## 4. Sandboxed Scripting Runtime: Lua 5.4.7 & JavaScript
 
-脚本运行在严格沙盒内（Lua 仅开放 `base`, `table`, `string`, `math`, `utf8`, `coroutine`，禁用 `io`, `os`, `package`, `debug`, `dofile`, `loadfile`，并强制指令步数上限防死循环）。
+### 4.1 Exact Lua Version & Sandbox Security
 
-### 内置辅助全局函数 (`bleforge`)
-- `bleforge.crc16(bytes)`：CRC-16/MODBUS（返回整数 `0..65535`）
-- `bleforge.crc8(bytes)`：CRC-8/MAXIM（返回整数 `0..255`）
-- `bleforge.toHex(bytes)`：字节数组转大写 Hex 字符串
-- `bleforge.fromHex(str)`：Hex 字符串转字节数组
-- `bleforge.log(msg)`：输出调试日志到控制台
+- **Embedded Engine**: Official **Lua 5.4.7** (`LUA_VERSION = "Lua 5.4"`, `LUA_RELEASE = "Lua 5.4.7"`, `LUA_VERSION_NUM = 504`, compiled directly from C in `ThirdParty/CLua/`).
+- **Lua 5.4 Language Features Available**:
+  - Native binary struct packing/unpacking: `string.pack(fmt, ...)` & `string.unpack(fmt, s [, pos])` (ideal for little-endian `float32`, `int16`, `uint32`, MAVLink v2, CAN frames);
+  - Native 64-bit integer arithmetic & bitwise operators: `&`, `|`, `~`, `<<`, `>>`, `//`.
+- **Enabled Standard Libraries**: `base` (sandboxed), `table`, `string`, `math`, `utf8`, `coroutine`.
+- **Blocked / Removed for Safety**: `os`, `io`, `package`, `debug`, plus global functions `dofile`, `loadfile`, `load`, `require`, `collectgarbage`. Only text source chunks (`mode = "t"`) are accepted (no precompiled bytecode).
+- **Infinite-Loop Guard**:
+  - Script top-level initialization limit: **200,000** VM instructions.
+  - Per-call `encode()` / `decode()` limit: **250,000** VM instructions.
+- **Atomic Hot-Swap**: Syntax or runtime load errors reject the incoming script cleanly while preserving the currently running script and active BLE connection.
 
-### 约定的钩子函数
-1. `encode(action, value, state)`：
-   - 当用户操作按钮/滑块/开关/方向键/输入框时触发。
-   - 返回：
-     - 字节数组（Lua 1-based integer array `{0xAA, 0x01, ...}`；JS `Array<number>`），发送至控件默认 `target`；或
-     - 对象 `{ target = "tx", bytes = { ... }, log = "..." }`。
-2. `decode(alias, bytes, state)`：
-   - 当订阅的 BLE 特征值收到数据时触发。
-   - 返回键值对对象，例如 `{ battery = 12.4, pitch = 3.2, armed = true }`，自动驱动 UI 的 `value`/`status`/`chart` 更新。
+### 4.2 Host Helper API (`bleforge` & `print`)
+
+All byte-accepting helpers accept **either** a 1-based Lua byte table (`{ 0xAA, 0x01 }`) **or** a raw binary Lua string (e.g. from `string.pack(...)`).
+
+| Function | Signature | Description |
+| :--- | :--- | :--- |
+| `bleforge.crc16` | `(bytesOrStr) -> integer` | CRC-16/MODBUS (`0..65535`, poly `0xA001`, init `0xFFFF`) |
+| `bleforge.crc16Mavlink` | `(bytesOrStr [, crcExtra]) -> integer` | MAVLink v1/v2 X.25 CRC-16 with optional `crcExtra` byte (`0..255`) |
+| `bleforge.crc8` | `(bytesOrStr) -> integer` | CRC-8/MAXIM (`0..255`) |
+| `bleforge.toHex` | `(bytesOrStr) -> string` | Converts bytes to uppercase space-separated hex string |
+| `bleforge.fromHex` | `(hexStr) -> table` | Parses hex string (with or without spaces) into a 1-based byte array `{ ... }` |
+| `bleforge.log` / `print` | `(...any) -> nil` | Appends formatted message to the TwinDeck Monitor / Console log |
+
+### 4.3 Required / Optional Callback Hooks
+
+#### 1. `encode(action, value, state)`
+Invoked when the user interacts with a widget, drags a 3D joint (`action == "set_joint"`, `value == { joint = "<joint_id>", value = <number> }`), or sends a WebSocket `action` command.
+
+Valid return values:
+1. **`nil`** — do not send any BLE packet.
+2. **1-based byte array**: `{ 0xAA, 0x01, 0xFF }` — sent to the widget's default `target` GATT alias.
+3. **Raw binary string**: `string.pack("<BBh", 0xAA, 0x01, -450)` — sent directly as raw bytes!
+4. **Structured table**:
+   ```lua
+   return {
+     target = "tx",               -- optional GATT alias override
+     bytes  = { 0xAA, 0x01 },     -- 1-based byte table OR binary string from string.pack()
+     log    = "Sent joint frame"  -- optional log line appended to console
+   }
+   ```
+
+#### 2. `decode(alias, bytes, state)`
+Invoked whenever a subscribed BLE characteristic receives a notification or read response.
+- `alias`: string GATT alias from `manifest.gatt` (e.g. `"rx"`).
+- `bytes`: 1-based Lua integer array (`bytes[1]` is the first byte, `#bytes` is length).
+- `state`: table containing the current telemetry key-value state.
+- **Return**: a key-value table (e.g. `{ battery = 12.4, pitch = 3.2, j1 = 18.0, armed = true }`) or `nil`. Returned keys automatically update matching `value`, `status`, `chart`, `attitude`, and **3D joint angles** (`bindKey` or `<joint id>`).
+
+### 4.4 Minimal Lua 5.4.7 Example (`string.pack` + 3D Joint Sync)
+
+```lua
+-- Lua 5.4.7 codec using native string.pack/unpack + CRC16
+local function pack_joint_deg(joint_id, deg)
+  -- Map joint name to 1-byte index
+  local map = { j1_yaw = 1, j2_pitch = 2, j3_elbow = 3 }
+  local idx = map[joint_id] or 1
+  local body = string.pack("<BBBh", 0xAA, 0x10, idx, math.floor(deg * 10))
+  local crc = bleforge.crc16(body)
+  return body .. string.pack("<H", crc)
+end
+
+function encode(action, value, state)
+  if action == "set_joint" and type(value) == "table" then
+    return {
+      target = "tx",
+      bytes  = pack_joint_deg(tostring(value.joint), tonumber(value.value) or 0),
+      log    = string.format("Joint %s -> %.1f°", tostring(value.joint), tonumber(value.value) or 0)
+    }
+  elseif action == "home_all" then
+    return { target = "tx", bytes = bleforge.fromHex("AA 11 00 00") }
+  end
+  return nil
+end
+
+function decode(alias, bytes, state)
+  if #bytes < 9 or bytes[1] ~= 0x55 then return nil end
+  local raw = string.char(table.unpack(bytes))
+  local _, j1, j2, j3, crc = string.unpack("<BhhhH", raw)
+  if bleforge.crc16(raw:sub(1, 7)) ~= crc then return nil end
+  return {
+    j1_yaw   = j1 / 10.0,
+    j2_pitch = j2 / 10.0,
+    j3_elbow = j3 / 10.0
+  }
+end
+```
+
+See [samples/README.md](../samples/README.md) ([简体中文](../samples/README.zh-CN.md)) for 5 complete end-to-end projects covering URDF + STL, 6-DOF robot arm, PX4 MAVLink v2, differential chassis, and JavaScript sensor hub.
 
 ---
 
-## 4. 热加载三通道协议
+## 5. Three Hot-Reload Channels & Bidirectional WebSocket BLE Bridge
 
-### 通道 1A：局域网实时热重载 + 双向 WebSocket BLE 透传网关（Bonjour + HTTP/WS）
-- Bonjour 服务类型：`_bleforge._tcp`
-- 端口默认：`8765`
-- `GET /api/v1/health`：返回设备名、当前 Profile ID/Revision、BLE 连接状态、当前在线 WS 客户端数
-- `POST /api/v1/reload`：Body 为 `.blepkg`（JSON 或 GZIP JSON），返回 `{ "ok": true, "profileId": "...", "revision": "..." }` 或精准语法错误信息（不中断当前 BLE 连接）
-- `WS /api/v1/ws`：**PC ↔ iPhone 双向 BLE 透传接口**：
-  - **PC → iPhone 控制指令（JSON）**：
-    - `{"type":"ble_write","id":"1","alias":"tx","hex":"AA 01 01 51 E0"}`（支持 `hex`/`base64`/`utf8` 及 `alias` 或 `service`+`characteristic`）
-    - `{"type":"action","id":"2","action":"set_speed","value":80}`（调用手机当前 Lua/JS 脚本 `encode()` 发出 BLE 帧）
+### Channel 1A: LAN Hot-Reload + WebSocket BLE Bridge (Bonjour + HTTP/WS)
+- Bonjour service type: `_twindeck._tcp` (also compatible with `_bleforge._tcp`)
+- Default port: `8765`
+- `GET /api/v1/health`: returns device name, active Profile ID/Revision, BLE connection status, and connected WS client count.
+- `POST /api/v1/reload`: body is a `.tdpkg`/`.blepkg` (JSON or GZIP JSON); returns `{ "ok": true, "profileId": "...", "revision": "..." }` or exact syntax error without dropping BLE.
+- `WS /api/v1/ws`: **PC ↔ iPhone bidirectional BLE bridge**:
+  - **PC → iPhone commands (JSON)**:
+    - `{"type":"ble_write","id":"1","alias":"tx","hex":"AA 01 01 51 E0"}` (supports `hex`/`base64`/`utf8`, plus `alias` or `service`+`characteristic`)
+    - `{"type":"action","id":"2","action":"set_speed","value":80}` (invokes active Lua/JS `encode()` and transmits over BLE)
     - `{"type":"ble_read","alias":"rx"}` / `{"type":"ble_notify","alias":"rx","enabled":true}`
     - `{"type":"scan"}` / `{"type":"connect","deviceId":"..."}` / `{"type":"disconnect"}` / `{"type":"status"}` / `{"type":"reload","packageBase64":"..."}`
-  - **iPhone → PC 实时推送事件（JSON）**：
-    - `ble_rx`（含 `service`, `characteristic`, `alias`, `hex`, `utf8`, `base64`, `length`, `decoded`）、`ble_tx`、`ble_state`、`devices`、`profile_reloaded`、`ack`、`welcome`
+  - **iPhone → PC live events (JSON)**:
+    - `ble_rx` (`service`, `characteristic`, `alias`, `hex`, `utf8`, `base64`, `length`, `decoded`), `ble_tx`, `ble_state`, `devices`, `profile_reloaded`, `ack`, `welcome`.
 
-### 通道 1B：Relay 中继服务器（跨网段/公网）
-- `POST /api/v1/rooms/{room}/package`：PC 推送 `.blepkg` 到指定房间
-- `GET /api/v1/rooms/{room}/package`：拉取房间最新 `.blepkg`
-- `WS /api/v1/rooms/{room}/ws`：手机订阅房间，PC 一推即达
+### Channel 1B: Relay Server (Cross-Subnet / WAN)
+- `POST /api/v1/rooms/{room}/package`: PC pushes `.tdpkg` to room
+- `GET /api/v1/rooms/{room}/package`: fetches latest `.tdpkg`
+- `WS /api/v1/rooms/{room}/ws`: iPhone subscribes to live room updates
 
-### 通道 1C：MQTT 3.1.1 中间服务器
-- 手机内置原生 MQTT 3.1.1 客户端，连接任意标准 Broker（Mosquitto / EMQX / 自建），订阅主题（如 `bleforge/profiles/robot-1`）。
-- PC 端直接向该 Topic Publish `.blepkg`（支持 Retained 消息，手机连上即可拉到最新版）。
+### Channel 1C: MQTT 3.1.1 Broker
+- Native Swift MQTT 3.1.1 client connects to any standard broker (Mosquitto / EMQX / custom, supports TLS & Retained messages) and subscribes to your profile topic (e.g. `bleforge/profiles/robot-1`).
 
-### 通道 2：硬件 BLE 自描述加载（Self-Describing Profile）
-约定标准自描述 GATT Service：
-- **Service UUID**：`BF000001-7CE0-4B1E-8F00-000000000001`
-- **Meta Characteristic (`BF000002-7CE0-4B1E-8F00-000000000001`, Read)**：
-  小端二进制头（固定 48 字节）：
+### Channel 2: Hardware BLE Self-Describing Profile
+Standard GATT Service exposed by MCU flash:
+- **Service UUID**: `BF000001-7CE0-4B1E-8F00-000000000001`
+- **Meta Characteristic (`BF000002-7CE0-4B1E-8F00-000000000001`, Read)**: fixed 48-byte little-endian header:
   - `0..3`: Magic `"BFP1"` (`0x42 0x46 0x50 0x31`)
   - `4..5`: `uint16` FormatVersion (`1`)
   - `6..7`: `uint16` Flags (`bit0 = gzipped`)
-  - `8..11`: `uint32` TotalSize（载荷总字节数）
-  - `12..13`: `uint16` ChunkSize（单片字节数，如 `180` 或 `240`）
-  - `14..15`: `uint16` TotalChunks（总片数）
-  - `16..47`: `32 bytes` SHA-256（载荷完整校验）
-- **Control Characteristic (`BF000003-7CE0-4B1E-8F00-000000000001`, Write)**：
-  - App 写入 `uint16`（小端）`chunkIndex` 请求对应分片（或写入 `0xFFFF` 启动流式 Notify）。
-- **Data Characteristic (`BF000004-7CE0-4B1E-8F00-000000000001`, Read / Notify)**：
-  - 返回 `[uint16 chunkIndex (LE)] + [chunkPayload...]`。
-  - App 收集完全部分片、校验 SHA-256、按 Flags 解压 GZIP 后直接原子热加载！
+  - `8..11`: `uint32` TotalSize
+  - `12..13`: `uint16` ChunkSize (e.g. `180` or `240`)
+  - `14..15`: `uint16` TotalChunks
+  - `16..47`: `32 bytes` SHA-256 checksum
+- **Control Characteristic (`BF000003-7CE0-4B1E-8F00-000000000001`, Write)**: write `uint16` LE `chunkIndex` (or `0xFFFF` for streaming notify).
+- **Data Characteristic (`BF000004-7CE0-4B1E-8F00-000000000001`, Read / Notify)**: returns `[uint16 chunkIndex (LE)] + [chunkPayload...]`.
 
-### 通道 3：单文件 `.blepkg` + AirDrop / Files / iCloud Drive
-- 系统注册 `UTExportedTypeDeclarations` (`eu.w0x7ce.bleforge.profile`, 扩展名 `.blepkg`)
-- 支持 AirDrop / 微信 / 文件 App 点击导入、一键分享导出、以及 iCloud Drive 自动同步目录监听。
+### Channel 3: Portable `.tdpkg` / `.blepkg` + AirDrop / Files / iCloud Drive
+- Registered UTType `eu.w0x7ce.twindeck.profile` for AirDrop, Files app import/export, and automatic iCloud Drive sync.

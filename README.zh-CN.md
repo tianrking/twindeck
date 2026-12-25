@@ -115,6 +115,44 @@
 
 ---
 
+## 支持的 3D 网格格式（STL / OBJ / URDF）与 Lua 5.4.7 示例
+
+### 3D 网格与运动学格式规范（`STLMeshLoader` + `URDFParser`）
+| 格式 | 支持程度 | 关键说明 |
+| :--- | :--- | :--- |
+| **Binary `.stl`** *(推荐)* | 完整支持 | 标准 80B 头 + `uint32` 小端面数 + `N × 50B` 三角面片（校验 `size == 84 + 50*N`），体积最小、加载最快。 |
+| **ASCII `.stl`** | 完整支持 | 标准 UTF-8 `solid ... vertex x y z ... endsolid`，非二进制头时自动回退解析。 |
+| **Wavefront `.obj`** | 完整支持 | 解析 `v` 顶点与 `f` 面片（三角形/四边形/凸多边形自动三角化，兼容 `v/vt/vn` 与负索引）；颜色通过 URDF `<material>` 或 `customRig` 配置（不加载 `.mtl`）。 |
+| **ROS `robot.urdf` 与 `customRig` JSON** | 完整支持 | 支持 `revolute`/`continuous`/`prismatic`/`fixed` 关节及 `<box>`/`<cylinder>`/`<sphere>`；单位推荐**米**（Z-up，`rpy` 为弧度），自动重算干净法线 + 双面 PBR 渲染。 |
+| **`.dae` / `.usd` / `.glb` / `.fbx`** | 需先转换 | 请用 Blender / MeshLab 转为 Binary `.stl` 或 `.obj`（`twindeck watch`/`pack` 自动打包根目录与 `meshes/` 下的 `*.urdf`、`*.stl`、`*.obj`）。 |
+
+### 内嵌 Lua 5.4.7 沙盒版本与示例
+- **精确版本**：官方 **Lua 5.4.7**（`LUA_VERSION_NUM = 504`，源码位于 `ThirdParty/CLua/` 纯 C 内嵌），原生支持 **`string.pack` / `string.unpack`** 二进制结构体打包解包与 64 位位运算（`& | ~ << >> //`）。
+- **安全沙盒**：开放 `base`（精简）、`table`、`string`、`math`、`utf8`、`coroutine`；移除 `os`/`io`/`package`/`debug`/`load`/`dofile`/`loadfile`/`require` 且禁止字节码；初始化限 20 万条、单次回调限 25 万条 VM 指令防死循环。
+- **内置宿主函数（`bleforge.*`）**：`crc16`（MODBUS）、`crc16Mavlink(bytes, crcExtra)`、`crc8`（MAXIM）、`toHex`、`fromHex`、`log` / `print`（同时兼容 1-based 字节表与 `string.pack` 二进制串）。
+
+```lua
+-- 极简 Lua 5.4.7 示例：3D 关节拖动编码发包 + 下位机回报驱动 3D 同步
+function encode(action, value, state)
+  if action == "set_joint" and type(value) == "table" then
+    local body = string.pack("<BBh", 0xAA, 0x40, math.floor((tonumber(value.value) or 0) * 10))
+    return { target = "tx", bytes = body .. string.pack("<H", bleforge.crc16(body)) }
+  end
+end
+
+function decode(alias, bytes, state)
+  if #bytes < 5 or bytes[1] ~= 0x55 then return nil end
+  local raw = string.char(table.unpack(bytes))
+  local _, deg10, crc = string.unpack("<BhH", raw)
+  if bleforge.crc16(raw:sub(1, 3)) ~= crc then return nil end
+  return { j1_yaw = deg10 / 10.0 }
+end
+```
+
+👉 **5 套完整可运行示例工程**（自定义 URDF + STL、6 轴机械臂、PX4 MAVLink v2、差速底盘、JS 传感器中心）：详见 **[samples/README.zh-CN.md](samples/README.zh-CN.md)** 与 **[docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)**。
+
+---
+
 ## 系统架构
 
 ```mermaid
@@ -162,7 +200,7 @@ xcodegen generate
 open BleForge.xcodeproj
 ```
 
-命令行运行全部 **38 项 iOS 单元测试**：
+命令行运行全部 **40 项 iOS 单元测试**：
 ```bash
 xcodebuild test -project BleForge.xcodeproj -scheme BleForge \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' CODE_SIGNING_ALLOWED=NO
