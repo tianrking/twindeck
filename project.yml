@@ -30,8 +30,6 @@ targets:
           - "-Wno-documentation"
     dependencies:
       - sdk: libz.tbd
-    info:
-      path: BleForge/App/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.bleforge
