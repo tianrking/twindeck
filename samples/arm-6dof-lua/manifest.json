@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "eu.w0x7ce.sample.arm-6dof-lua",
+  "name": "6 轴机械臂 (PC 热推示例)",
+  "version": "1.1.0",
+  "description": "J1~J6 关节滑块协同控制 + 实际角度反馈 + 夹爪 + 预设姿态",
+  "runtime": "lua",
+  "deviceFilter": {
+    "namePrefixes": ["BF-Arm", "Arm6DOF"],
+    "serviceUUIDs": ["BF000300-7CE0-4B1E-8F00-000000000001"]
+  },
+  "gatt": {
+    "tx": {
+      "service": "BF000300-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000301-7CE0-4B1E-8F00-000000000001",
+      "writeType": "withoutResponse"
+    },
+    "rx": {
+      "service": "BF000300-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000302-7CE0-4B1E-8F00-000000000001",
+      "notify": true
+    }
+  },
+  "pages": [
+    {
+      "id": "arm",
+      "title": "6 轴机械臂",
+      "widgets": [
+        { "id": "st_t", "type": "status", "title": "伺服力矩", "bindKey": "torqueOn", "trueLabel": "已使能", "falseLabel": "自由拖动" },
+        { "id": "val_c", "type": "value", "title": "总线电流", "bindKey": "busCurrent", "unit": "A", "precision": 2 },
+        { "id": "tgl_t", "type": "toggle", "title": "伺服力矩开关", "span": 2, "action": "set_torque", "target": "tx", "bindKey": "torqueOn" },
+        {
+          "id": "mode_p",
+          "type": "mode_picker",
+          "title": "预设姿态",
+          "span": 2,
+          "action": "goto_pose",
+          "target": "tx",
+          "modes": [
+            { "label": "HOME", "value": "home", "style": "primary" },
+            { "label": "READY", "value": "ready", "style": "success" },
+            { "label": "PICK", "value": "pick", "style": "secondary" },
+            { "label": "急停", "value": "estop", "style": "danger" }
+          ]
+        },
+        {
+          "id": "jg_6",
+          "type": "joint_group",
+          "title": "J1 ~ J6 关节控制",
+          "span": 2,
+          "action": "set_joint",
+          "target": "tx",
+          "joints": [
+            { "id": "j1", "label": "J1 底座", "min": -170, "max": 170, "defaultValue": 0, "bindKey": "j1" },
+            { "id": "j2", "label": "J2 大臂", "min": -120, "max": 120, "defaultValue": 0, "bindKey": "j2" },
+            { "id": "j3", "label": "J3 小臂", "min": -145, "max": 145, "defaultValue": 0, "bindKey": "j3" },
+            { "id": "j4", "label": "J4 腕转", "min": -180, "max": 180, "defaultValue": 0, "bindKey": "j4" },
+            { "id": "j5", "label": "J5 腕俯", "min": -120, "max": 120, "defaultValue": 0, "bindKey": "j5" },
+            { "id": "j6", "label": "J6 法兰", "min": -180, "max": 180, "defaultValue": 0, "bindKey": "j6" }
+          ]
+        },
+        { "id": "sld_g", "type": "slider", "title": "夹爪开合", "span": 2, "action": "set_gripper", "target": "tx", "bindKey": "gripper", "min": 0, "max": 100, "step": 5, "defaultValue": 50, "unit": "%" }
+      ]
+    }
+  ]
+}

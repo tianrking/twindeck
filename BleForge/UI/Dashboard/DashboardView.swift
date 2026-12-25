@@ -234,9 +234,9 @@ public struct DashboardView: View {
             return span >= 2
         }
         switch widget.type {
-        case .chart, .dpad, .console, .input, .slider, .toggle:
+        case .chart, .dpad, .console, .input, .slider, .toggle, .attitude, .jointGroup, .modePicker:
             return true
-        case .button, .value, .status:
+        case .button, .value, .status, .joystick:
             return false
         }
     }

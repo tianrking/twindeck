@@ -17,6 +17,16 @@ public enum BleForgeUUIDs {
     public static let sensorTX      = "BF000201-7CE0-4B1E-8F00-000000000001"
     public static let sensorRX      = "BF000202-7CE0-4B1E-8F00-000000000001"
 
+    /// Built-in 6-DOF Robotic Arm Service
+    public static let armService = "BF000300-7CE0-4B1E-8F00-000000000001"
+    public static let armTX      = "BF000301-7CE0-4B1E-8F00-000000000001"
+    public static let armRX      = "BF000302-7CE0-4B1E-8F00-000000000001"
+
+    /// Built-in PX4 / MAVLink v2 BLE Telemetry Bridge Service
+    public static let mavlinkService = "BF000400-7CE0-4B1E-8F00-000000000001"
+    public static let mavlinkTX      = "BF000401-7CE0-4B1E-8F00-000000000001"
+    public static let mavlinkRX      = "BF000402-7CE0-4B1E-8F00-000000000001"
+
     /// Standard Nordic UART Service (NUS)
     public static let nusService = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
     public static let nusRX      = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"

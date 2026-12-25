@@ -65,6 +65,19 @@ public enum ProtocolCryptoHelper {
         return crc
     }
 
+    /// CRC-16/MCRF4XX (X.25) used by MAVLink v1/v2 (init 0xFFFF, optional CRC_EXTRA seed byte)
+    public static func crc16Mavlink(_ bytes: [UInt8], crcExtra: UInt8? = nil) -> UInt16 {
+        var crc: UInt16 = 0xFFFF
+        func accumulate(_ b: UInt8) {
+            var tmp = b ^ UInt8(crc & 0xFF)
+            tmp ^= (tmp << 4)
+            crc = (crc >> 8) ^ (UInt16(tmp) << 8) ^ (UInt16(tmp) << 3) ^ (UInt16(tmp) >> 4)
+        }
+        for b in bytes { accumulate(b) }
+        if let extra = crcExtra { accumulate(extra) }
+        return crc
+    }
+
     /// CRC-8/MAXIM (poly 0x8C reflected, init 0x00)
     public static func crc8Maxim(_ bytes: [UInt8]) -> UInt8 {
         var crc: UInt8 = 0x00

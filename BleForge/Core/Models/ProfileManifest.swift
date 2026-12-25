@@ -16,6 +16,10 @@ public enum WidgetType: String, Codable, Sendable {
     case toggle
     case slider
     case dpad
+    case joystick
+    case attitude
+    case jointGroup = "joint_group"
+    case modePicker = "mode_picker"
     case value
     case status
     case chart
@@ -83,6 +87,52 @@ public struct ChartChannel: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct JointAxisSpec: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var min: Double
+    public var max: Double
+    public var step: Double?
+    public var defaultValue: Double?
+    public var unit: String?
+    public var bindKey: String?
+
+    public init(
+        id: String,
+        label: String,
+        min: Double = -180,
+        max: Double = 180,
+        step: Double? = 1,
+        defaultValue: Double? = 0,
+        unit: String? = "°",
+        bindKey: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.min = min
+        self.max = max
+        self.step = step
+        self.defaultValue = defaultValue
+        self.unit = unit
+        self.bindKey = bindKey
+    }
+}
+
+public struct ModeOptionSpec: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { value }
+    public var label: String
+    public var value: String
+    public var icon: String?
+    public var style: ButtonStyleKind?
+
+    public init(label: String, value: String, icon: String? = nil, style: ButtonStyleKind? = nil) {
+        self.label = label
+        self.value = value
+        self.icon = icon
+        self.style = style
+    }
+}
+
 public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var type: WidgetType
@@ -118,6 +168,18 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
     public var maxPoints: Int?
     public var maxLines: Int?
 
+    // Robotics & PX4 Advanced Widgets (joystick / attitude / joint_group / mode_picker)
+    public var xLabel: String?
+    public var yLabel: String?
+    public var autoCenterX: Bool?
+    public var autoCenterY: Bool?
+    public var pitchKey: String?
+    public var rollKey: String?
+    public var yawKey: String?
+    public var altitudeKey: String?
+    public var joints: [JointAxisSpec]?
+    public var modes: [ModeOptionSpec]?
+
     public init(
         id: String,
         type: WidgetType,
@@ -143,7 +205,17 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
         inputMode: InputSendMode? = nil,
         channels: [ChartChannel]? = nil,
         maxPoints: Int? = nil,
-        maxLines: Int? = nil
+        maxLines: Int? = nil,
+        xLabel: String? = nil,
+        yLabel: String? = nil,
+        autoCenterX: Bool? = nil,
+        autoCenterY: Bool? = nil,
+        pitchKey: String? = nil,
+        rollKey: String? = nil,
+        yawKey: String? = nil,
+        altitudeKey: String? = nil,
+        joints: [JointAxisSpec]? = nil,
+        modes: [ModeOptionSpec]? = nil
     ) {
         self.id = id
         self.type = type
@@ -170,6 +242,16 @@ public struct WidgetSpec: Codable, Equatable, Identifiable, Sendable {
         self.channels = channels
         self.maxPoints = maxPoints
         self.maxLines = maxLines
+        self.xLabel = xLabel
+        self.yLabel = yLabel
+        self.autoCenterX = autoCenterX
+        self.autoCenterY = autoCenterY
+        self.pitchKey = pitchKey
+        self.rollKey = rollKey
+        self.yawKey = yawKey
+        self.altitudeKey = altitudeKey
+        self.joints = joints
+        self.modes = modes
     }
 }
 

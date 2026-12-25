@@ -194,6 +194,9 @@ public final class LuaScriptEngine: ScriptEngine {
         lua_pushcclosure(L, bfLuaCRC16, 0)
         lua_setfield(L, -2, "crc16")
 
+        lua_pushcclosure(L, bfLuaCRC16Mavlink, 0)
+        lua_setfield(L, -2, "crc16Mavlink")
+
         lua_pushcclosure(L, bfLuaCRC8, 0)
         lua_setfield(L, -2, "crc8")
 
@@ -229,6 +232,8 @@ public final class LuaScriptEngine: ScriptEngine {
             lua_pushstring(L, s)
         case .bytes(let arr):
             pushByteArray(L, arr)
+        case .object(let dict):
+            pushDictionary(L, dict)
         }
     }
 
@@ -344,6 +349,18 @@ private func bfLuaCRC16(_ L: OpaquePointer?) -> Int32 {
     guard let L else { return 0 }
     let bytes = readBytesArg(L, argIndex: 1)
     let crc = ProtocolCryptoHelper.crc16Modbus(bytes)
+    lua_pushinteger(L, lua_Integer(crc))
+    return 1
+}
+
+private func bfLuaCRC16Mavlink(_ L: OpaquePointer?) -> Int32 {
+    guard let L else { return 0 }
+    let bytes = readBytesArg(L, argIndex: 1)
+    var extra: UInt8?
+    if lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TNUMBER {
+        extra = UInt8(truncatingIfNeeded: lua_tointegerx(L, 2, nil))
+    }
+    let crc = ProtocolCryptoHelper.crc16Mavlink(bytes, crcExtra: extra)
     lua_pushinteger(L, lua_Integer(crc))
     return 1
 }

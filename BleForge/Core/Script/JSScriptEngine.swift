@@ -137,6 +137,11 @@ public final class JSScriptEngine: ScriptEngine {
             let bytes = arr.map { UInt8(truncatingIfNeeded: $0.intValue) }
             return NSNumber(value: ProtocolCryptoHelper.crc16Modbus(bytes))
         }
+        let crc16Mavlink: @convention(block) ([NSNumber], NSNumber?) -> NSNumber = { arr, extra in
+            let bytes = arr.map { UInt8(truncatingIfNeeded: $0.intValue) }
+            let extraByte = extra.map { UInt8(truncatingIfNeeded: $0.intValue) }
+            return NSNumber(value: ProtocolCryptoHelper.crc16Mavlink(bytes, crcExtra: extraByte))
+        }
         let crc8: @convention(block) ([NSNumber]) -> NSNumber = { arr in
             let bytes = arr.map { UInt8(truncatingIfNeeded: $0.intValue) }
             return NSNumber(value: ProtocolCryptoHelper.crc8Maxim(bytes))
@@ -154,6 +159,7 @@ public final class JSScriptEngine: ScriptEngine {
 
         let hostObj: [String: Any] = [
             "crc16": unsafeBitCast(crc16, to: AnyObject.self),
+            "crc16Mavlink": unsafeBitCast(crc16Mavlink, to: AnyObject.self),
             "crc8": unsafeBitCast(crc8, to: AnyObject.self),
             "toHex": unsafeBitCast(toHex, to: AnyObject.self),
             "fromHex": unsafeBitCast(fromHex, to: AnyObject.self),
@@ -171,6 +177,7 @@ public final class JSScriptEngine: ScriptEngine {
         case .double(let d): return NSNumber(value: d)
         case .string(let s): return s
         case .bytes(let arr): return arr.map { NSNumber(value: $0) }
+        case .object(let dict): return toJSDict(dict)
         }
     }
 

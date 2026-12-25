@@ -2,7 +2,7 @@ import Foundation
 
 public enum BuiltinTemplates {
     public static func all() -> [ProfilePackage] {
-        [robotChassisLua(), sensorHubJS(), genericUART()]
+        [robotChassisLua(), sensorHubJS(), genericUART()] + RoboticsAndPX4Templates.all()
     }
 
     /// Template 1: Robot Chassis Controller + IMU/Battery Telemetry (Lua 5.4 + CRC16)

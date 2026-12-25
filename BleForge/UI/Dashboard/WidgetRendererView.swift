@@ -18,6 +18,14 @@ public struct WidgetRendererView: View {
             sliderCard
         case .dpad:
             dpadCard
+        case .joystick:
+            VirtualJoystickWidget(coordinator: coordinator, widget: widget)
+        case .attitude:
+            AttitudeHorizonWidget(coordinator: coordinator, widget: widget)
+        case .jointGroup:
+            JointGroupWidget(coordinator: coordinator, widget: widget)
+        case .modePicker:
+            ModePickerWidget(coordinator: coordinator, widget: widget)
         case .value:
             valueCard
         case .status:

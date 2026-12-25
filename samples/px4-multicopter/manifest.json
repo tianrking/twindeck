@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "eu.w0x7ce.sample.px4-multicopter",
+  "name": "PX4 多旋翼无人机 (PC 热推 MAVLink v2)",
+  "version": "1.1.0",
+  "description": "PC 端可随时修改并热推送到 iPhone 的 PX4 MAVLink v2 多旋翼飞控面板",
+  "runtime": "lua",
+  "deviceFilter": {
+    "namePrefixes": ["BF-PX4", "PX4", "MAVLink"],
+    "serviceUUIDs": ["BF000400-7CE0-4B1E-8F00-000000000001"]
+  },
+  "gatt": {
+    "tx": {
+      "service": "BF000400-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000401-7CE0-4B1E-8F00-000000000001",
+      "writeType": "withoutResponse"
+    },
+    "rx": {
+      "service": "BF000400-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000402-7CE0-4B1E-8F00-000000000001",
+      "notify": true
+    }
+  },
+  "pages": [
+    {
+      "id": "flight",
+      "title": "PX4 飞行台",
+      "widgets": [
+        { "id": "st_arm", "type": "status", "title": "解锁状态", "bindKey": "armed", "trueLabel": "ARMED", "falseLabel": "DISARMED" },
+        { "id": "val_bat", "type": "value", "title": "电压", "bindKey": "battery", "unit": "V", "precision": 2 },
+        { "id": "att_main", "type": "attitude", "title": "PX4 航空人工地平线", "span": 2, "pitchKey": "pitch", "rollKey": "roll", "yawKey": "yaw", "altitudeKey": "altitude" },
+        {
+          "id": "mode_sel",
+          "type": "mode_picker",
+          "title": "PX4 飞行模式",
+          "span": 2,
+          "action": "px4_mode",
+          "target": "tx",
+          "bindKey": "flightMode",
+          "modes": [
+            { "label": "MANUAL", "value": "MANUAL", "style": "secondary" },
+            { "label": "ALTCTL", "value": "ALTCTL", "style": "primary" },
+            { "label": "POSCTL", "value": "POSCTL", "style": "primary" },
+            { "label": "OFFBOARD", "value": "OFFBOARD", "style": "success" },
+            { "label": "HOLD", "value": "HOLD", "style": "secondary" },
+            { "label": "RTL 返航", "value": "RTL", "icon": "house.fill", "style": "danger" }
+          ]
+        },
+        { "id": "btn_arm", "type": "button", "title": "ARM 解锁", "icon": "lock.open.fill", "action": "px4_arm", "target": "tx", "style": "success" },
+        { "id": "btn_disarm", "type": "button", "title": "DISARM 上锁", "icon": "lock.fill", "action": "px4_disarm", "target": "tx", "style": "danger" },
+        { "id": "btn_takeoff", "type": "button", "title": "起飞 (5m)", "icon": "arrow.up.circle.fill", "action": "px4_takeoff", "target": "tx", "style": "primary" },
+        { "id": "btn_land", "type": "button", "title": "降落", "icon": "arrow.down.circle.fill", "action": "px4_land", "target": "tx", "style": "secondary" },
+        { "id": "joy_l", "type": "joystick", "title": "左杆: 油门 / 偏航", "span": 1, "action": "rc_left", "target": "tx", "defaultValue": -1.0, "xLabel": "Yaw", "yLabel": "Thr", "autoCenterX": true, "autoCenterY": false },
+        { "id": "joy_r", "type": "joystick", "title": "右杆: 俯仰 / 横滚", "span": 1, "action": "rc_right", "target": "tx", "xLabel": "Roll", "yLabel": "Pitch", "autoCenterX": true, "autoCenterY": true }
+      ]
+    },
+    {
+      "id": "telemetry",
+      "title": "遥测波形",
+      "widgets": [
+        { "id": "val_alt", "type": "value", "title": "高度", "bindKey": "altitude", "unit": "m", "precision": 2 },
+        { "id": "val_gs", "type": "value", "title": "地速", "bindKey": "groundspeed", "unit": "m/s", "precision": 1 },
+        {
+          "id": "cht_px4",
+          "type": "chart",
+          "title": "姿态与高度曲线",
+          "span": 2,
+          "maxPoints": 90,
+          "channels": [
+            { "key": "pitch", "label": "Pitch°", "color": "#38BDF8" },
+            { "key": "roll", "label": "Roll°", "color": "#F59E0B" },
+            { "key": "altitude", "label": "Alt(m)", "color": "#10B981" }
+          ]
+        },
+        { "id": "log_px4", "type": "console", "title": "MAVLink 日志", "span": 2, "maxLines": 80 }
+      ]
+    }
+  ]
+}

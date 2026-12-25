@@ -7,6 +7,7 @@ public enum AnyValue: Codable, Equatable, Sendable {
     case double(Double)
     case string(String)
     case bytes([UInt8])
+    case object([String: AnyValue])
 
     public var doubleValue: Double? {
         switch self {
@@ -40,6 +41,8 @@ public enum AnyValue: Codable, Equatable, Sendable {
         case .double(let d): return String(format: "%.\(max(0, precision))f", d)
         case .string(let s): return s
         case .bytes(let b): return ProtocolCryptoHelper.toHex(b)
+        case .object(let map):
+            return map.sorted(by: { $0.key < $1.key }).map { "\($0.key):\($0.value.formatted(precision: precision))" }.joined(separator: " ")
         }
     }
 
@@ -57,6 +60,8 @@ public enum AnyValue: Codable, Equatable, Sendable {
             self = .string(s)
         } else if let arr = try? c.decode([UInt8].self) {
             self = .bytes(arr)
+        } else if let obj = try? c.decode([String: AnyValue].self) {
+            self = .object(obj)
         } else {
             self = .null
         }
@@ -71,6 +76,7 @@ public enum AnyValue: Codable, Equatable, Sendable {
         case .double(let d): try c.encode(d)
         case .string(let s): try c.encode(s)
         case .bytes(let arr): try c.encode(arr)
+        case .object(let obj): try c.encode(obj)
         }
     }
 }
