@@ -1,0 +1,231 @@
+import SwiftUI
+
+public struct DashboardView: View {
+    @ObservedObject var coordinator: AppCoordinator
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    statusHeaderCard
+
+                    if let banner = coordinator.activeBanner {
+                        hotReloadBanner(banner)
+                    }
+
+                    if coordinator.activePackage.manifest.pages.count > 1 {
+                        pagePicker
+                    }
+
+                    if let page = currentPage {
+                        widgetLayout(for: page)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(ForgeTheme.surfaceBackground)
+            .navigationTitle("工作台")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(coordinator.profiles) { pkg in
+                            Button {
+                                coordinator.applyHotReload(pkg)
+                            } label: {
+                                Label(
+                                    pkg.manifest.name,
+                                    systemImage: pkg.manifest.id == coordinator.activePackage.manifest.id ? "checkmark.circle.fill" : "doc.text"
+                                )
+                            }
+                        }
+                    } label: {
+                        Label("切换配置", systemImage: "square.stack.3d.up")
+                    }
+                }
+            }
+        }
+    }
+
+    private var currentPage: DashboardPage? {
+        coordinator.activePackage.manifest.pages.first(where: { $0.id == coordinator.selectedPageID })
+            ?? coordinator.activePackage.manifest.pages.first
+    }
+
+    private var statusHeaderCard: some View {
+        ForgeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(coordinator.activePackage.manifest.name)
+                                .font(.headline)
+                                .lineLimit(1)
+                            runtimeBadge(coordinator.activePackage.manifest.runtime)
+                        }
+                        Text("rev \(coordinator.activePackage.revision) · \(coordinator.activePackage.source.displayName)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+
+                Divider()
+
+                HStack {
+                    Circle()
+                        .fill(coordinator.connectionState.isConnected ? ForgeTheme.success : ForgeTheme.warning)
+                        .frame(width: 9, height: 9)
+                    Text(connectionSummaryText)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    Spacer()
+                    if coordinator.connectionState.isConnected {
+                        Button("断开") {
+                            coordinator.disconnect()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    } else if coordinator.transportMode == .mock {
+                        Button("快连虚拟机器人") {
+                            coordinator.connect(device: BLEDeviceSummary(
+                                id: MockBLETransport.mockRobotID,
+                                name: "BF-Robot-X1 (虚拟机器人)",
+                                rssi: -42,
+                                supportsSelfDescribing: true,
+                                isSimulated: true
+                            ))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .tint(ForgeTheme.accent)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+        }
+    }
+
+    private var connectionSummaryText: String {
+        switch coordinator.connectionState {
+        case .disconnected:
+            return "未连接设备 (\(coordinator.transportMode.rawValue))"
+        case .connecting(let name):
+            return "正在连接 \(name)…"
+        case .connected(let dev):
+            return "已连接: \(dev.name) · MTU \(coordinator.activeTransport.negotiatedWriteMTU)"
+        case .failed(let reason):
+            return "连接失败: \(reason)"
+        }
+    }
+
+    private func runtimeBadge(_ runtime: ScriptRuntimeKind) -> some View {
+        let text: String
+        let color: Color
+        switch runtime {
+        case .lua: text = "LUA 5.4"; color = ForgeTheme.luaBadge
+        case .js: text = "JS"; color = ForgeTheme.jsBadge
+        case .none: text = "NO-SCRIPT"; color = .secondary
+        }
+        return Text(text)
+            .font(.caption2.monospaced().weight(.bold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.18))
+            .foregroundStyle(color)
+            .clipShape(Capsule())
+    }
+
+    private func hotReloadBanner(_ event: HotReloadEvent) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: event.succeeded ? "bolt.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(event.succeeded ? ForgeTheme.success : ForgeTheme.danger)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.succeeded ? "热重载成功（BLE 保持在线）" : "热重载校验失败（已保留旧版）")
+                    .font(.caption.weight(.bold))
+                Text(event.succeeded
+                     ? "来源: \(event.source.displayName) · rev \(event.revision)"
+                     : (event.errorMessage ?? "未知错误"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                coordinator.dismissBanner()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background((event.succeeded ? ForgeTheme.success : ForgeTheme.danger).opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var pagePicker: some View {
+        Picker("页面", selection: $coordinator.selectedPageID) {
+            ForEach(coordinator.activePackage.manifest.pages) { page in
+                Text(page.title).tag(page.id)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder
+    private func widgetLayout(for page: DashboardPage) -> some View {
+        let rows = groupWidgetsIntoRows(page.widgets)
+        VStack(spacing: 12) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                if row.count == 1 {
+                    WidgetRendererView(coordinator: coordinator, widget: row[0])
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(row) { widget in
+                            WidgetRendererView(coordinator: coordinator, widget: widget)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func isFullWidth(_ widget: WidgetSpec) -> Bool {
+        if let span = widget.span {
+            return span >= 2
+        }
+        switch widget.type {
+        case .chart, .dpad, .console, .input, .slider, .toggle:
+            return true
+        case .button, .value, .status:
+            return false
+        }
+    }
+
+    private func groupWidgetsIntoRows(_ widgets: [WidgetSpec]) -> [[WidgetSpec]] {
+        var rows: [[WidgetSpec]] = []
+        var buffer: [WidgetSpec] = []
+        for w in widgets {
+            if isFullWidth(w) {
+                if !buffer.isEmpty {
+                    rows.append(buffer)
+                    buffer.removeAll()
+                }
+                rows.append([w])
+            } else {
+                buffer.append(w)
+                if buffer.count == 2 {
+                    rows.append(buffer)
+                    buffer.removeAll()
+                }
+            }
+        }
+        if !buffer.isEmpty {
+            rows.append(buffer)
+        }
+        return rows
+    }
+}
