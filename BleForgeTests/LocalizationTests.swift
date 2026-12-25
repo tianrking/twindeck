@@ -9,6 +9,7 @@ final class LocalizationTests: XCTestCase {
 
         let requiredKeys = [
             "tab.dashboard",
+            "tab.hub",
             "tab.monitor",
             "tab.devices",
             "tab.library",

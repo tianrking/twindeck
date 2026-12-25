@@ -55,3 +55,4 @@
 "library.custom_wizard" = "カスタムBLEウィザード";
 "monitor.title" = "BLE/WS モニター";
 "devices.title" = "デバイスとチャネル";
+"tab.hub" = "モデル広場";

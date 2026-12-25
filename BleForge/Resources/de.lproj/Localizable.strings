@@ -55,3 +55,4 @@
 "library.custom_wizard" = "BLE-Assistent";
 "monitor.title" = "BLE/WS-Monitor";
 "devices.title" = "Geräte & Kanäle";
+"tab.hub" = "Modell-Hub";

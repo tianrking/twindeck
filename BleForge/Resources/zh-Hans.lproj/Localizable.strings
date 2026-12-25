@@ -55,3 +55,4 @@
 "library.custom_wizard" = "自定义蓝牙向导";
 "monitor.title" = "透传抓包";
 "devices.title" = "设备与通道";
+"tab.hub" = "模型广场";

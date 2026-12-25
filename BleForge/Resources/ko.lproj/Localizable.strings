@@ -55,3 +55,4 @@
 "library.custom_wizard" = "커스텀 BLE 마법사";
 "monitor.title" = "BLE/WS 모니터";
 "devices.title" = "장치 및 채널";
+"tab.hub" = "모델 허브";

@@ -55,3 +55,4 @@
 "library.custom_wizard" = "Custom BLE Wizard";
 "monitor.title" = "BLE & WS Monitor";
 "devices.title" = "Devices & Channels";
+"tab.hub" = "Model Hub";
