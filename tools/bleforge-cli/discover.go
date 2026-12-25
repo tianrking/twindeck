@@ -90,11 +90,21 @@ func resolveDNSSDInstance(name string) (DiscoveredDevice, error) {
 
 	ip := host
 	if ips, err := net.LookupIP(host); err == nil {
+		var fallback string
 		for _, candidate := range ips {
 			if v4 := candidate.To4(); v4 != nil {
-				ip = v4.String()
-				break
+				s := v4.String()
+				if !strings.HasPrefix(s, "169.254.") {
+					ip = s
+					break
+				}
+				if fallback == "" {
+					fallback = s
+				}
 			}
+		}
+		if ip == host && fallback != "" {
+			ip = fallback
 		}
 	}
 

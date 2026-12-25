@@ -209,7 +209,7 @@ func resolveAutoTarget(explicit string) (string, error) {
 	if explicit != "" {
 		return explicit, nil
 	}
-	devices, err := DiscoverDevices(2 * time.Second)
+	devices, err := DiscoverDevices(3500 * time.Millisecond)
 	if err != nil || len(devices) == 0 {
 		return "", fmt.Errorf("未提供 --target 且局域网自动发现无结果，请指定 --target http://<iPhone-IP>:8765")
 	}
