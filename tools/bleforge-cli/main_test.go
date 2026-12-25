@@ -170,3 +170,36 @@ func TestMQTTPublishOnceAgainstMockBroker(t *testing.T) {
 		t.Fatalf("broker mismatch: topic=%q payload=%x", receivedTopic, receivedPayload)
 	}
 }
+
+func TestWSBridgeClientAndInteractiveCommands(t *testing.T) {
+	cmd, err := translateInteractiveLine("tx AA 01 02", "t1")
+	if err != nil || !strings.Contains(cmd, `"ble_write"`) || !strings.Contains(cmd, `"AA 01 02"`) {
+		t.Fatalf("unexpected tx translation: %s (%v)", cmd, err)
+	}
+	act, err := translateInteractiveLine("action set_speed 75", "t2")
+	if err != nil || !strings.Contains(act, `"set_speed"`) || !strings.Contains(act, `75`) {
+		t.Fatalf("unexpected action translation: %s (%v)", act, err)
+	}
+
+	// Verify WSBridgeClient connects and receives server binary/text frame cleanly against RelayServer WS
+	relay := NewRelayServer("")
+	ts := httptest.NewServer(relay.Handler())
+	defer ts.Close()
+
+	wsURL := strings.Replace(ts.URL, "http://", "ws://", 1) + "/api/v1/rooms/testbridge/ws"
+	client, err := DialWSBridge(wsURL)
+	if err != nil {
+		t.Fatalf("DialWSBridge failed: %v", err)
+	}
+	defer client.Close()
+
+	want := []byte("HELLO_BRIDGE_WS")
+	code, _, err := pushHTTP(ts.URL+"/api/v1/rooms/testbridge/package", "", want)
+	if err != nil || code != 200 {
+		t.Fatalf("pushHTTP failed: %d %v", code, err)
+	}
+	op, got, err := client.ReadMessage()
+	if err != nil || op != 0x02 || !bytes.Equal(got, want) {
+		t.Fatalf("ReadMessage mismatch: op=0x%02X got=%q err=%v", op, string(got), err)
+	}
+}

@@ -28,6 +28,10 @@ func main() {
 		err = cmdValidate(args)
 	case "pack":
 		err = cmdPack(args)
+	case "discover":
+		err = cmdDiscover(args)
+	case "bridge":
+		err = cmdBridge(args)
 	case "push":
 		err = cmdPush(args)
 	case "watch":
@@ -57,6 +61,8 @@ func printUsage() {
 	fmt.Println(`BleForge CLI — PC 端配置打包、实时热重载、中继与固件自描述工具
 
 用法:
+  bleforge discover [--timeout 2s]
+  bleforge bridge [--target ws://<iphone-ip>:8765/api/v1/ws] [--json]
   bleforge validate <dir>
   bleforge pack <dir> [-o out.blepkg] [--plain]
   bleforge push <dir> [--target http://<iphone-ip>:8765 | --relay http://<host>:8787 --room default]
@@ -161,7 +167,11 @@ func cmdPush(args []string) error {
 	dir := fs.Arg(0)
 
 	if *target == "" && *relay == "" {
-		return fmt.Errorf("请提供 --target 或 --relay")
+		autoTarget, err := resolveAutoTarget("")
+		if err != nil {
+			return err
+		}
+		*target = autoTarget
 	}
 
 	source := "lan"
