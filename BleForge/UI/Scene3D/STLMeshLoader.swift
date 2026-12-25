@@ -65,7 +65,14 @@ public final class STLMeshLoader {
         if let cached {
             geometry = cached.copy() as? SCNGeometry ?? cached
         } else {
-            guard let parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent) else {
+            let parsed: SCNGeometry?
+            if cacheKey.lowercased().hasSuffix(".obj") {
+                parsed = Self.parseOBJGeometry(from: data, normalizeToExtent: normalizeToExtent)
+            } else {
+                parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent)
+                    ?? Self.parseOBJGeometry(from: data, normalizeToExtent: normalizeToExtent)
+            }
+            guard let parsed else {
                 return nil
             }
             lock.lock()
@@ -222,5 +229,101 @@ public final class STLMeshLoader {
             }
         }
         return positions.isEmpty ? nil : (positions, normals)
+    }
+
+    /// Zero-dependency Wavefront `.obj` parser supporting triangles, quads, and convex n-gons
+    /// with clean geometric face normals (commonly used in HuggingFace LeRobot / MuJoCo / Unitree URDFs).
+    public static func parseOBJGeometry(from data: Data, normalizeToExtent: Float? = nil) -> SCNGeometry? {
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
+            return nil
+        }
+        var rawVerts: [SIMD3<Float>] = []
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("v ") {
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                if parts.count >= 4,
+                   let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3]) {
+                    rawVerts.append(SIMD3<Float>(x, y, z))
+                }
+            } else if line.hasPrefix("f ") {
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                guard parts.count >= 4 else { continue }
+                var faceIdx: [Int] = []
+                faceIdx.reserveCapacity(parts.count - 1)
+                for token in parts.dropFirst() {
+                    let vToken = token.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+                    guard let rawIndex = Int(vToken) else { continue }
+                    let idx = rawIndex > 0 ? (rawIndex - 1) : (rawVerts.count + rawIndex)
+                    if idx >= 0 && idx < rawVerts.count {
+                        faceIdx.append(idx)
+                    }
+                }
+                guard faceIdx.count >= 3 else { continue }
+                let v0 = rawVerts[faceIdx[0]]
+                for i in 1..<(faceIdx.count - 1) {
+                    let v1 = rawVerts[faceIdx[i]]
+                    let v2 = rawVerts[faceIdx[i + 1]]
+                    let cross = simd_cross(v1 - v0, v2 - v0)
+                    let len = simd_length(cross)
+                    let n = len > 1e-7 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                    positions.append(v0); positions.append(v1); positions.append(v2)
+                    normals.append(n); normals.append(n); normals.append(n)
+                }
+            }
+        }
+        guard !positions.isEmpty else { return nil }
+
+        if let targetExtent = normalizeToExtent, targetExtent > 0 {
+            var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+            var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+            for p in positions {
+                lo = simd_min(lo, p)
+                hi = simd_max(hi, p)
+            }
+            let center = (lo + hi) * 0.5
+            let span = hi - lo
+            let maxDim = max(span.x, max(span.y, span.z))
+            if maxDim > 1e-6 {
+                let scale = targetExtent / maxDim
+                for i in 0..<positions.count {
+                    positions[i] = (positions[i] - center) * scale
+                }
+            }
+        }
+
+        let vertexCount = positions.count
+        let posSource = SCNGeometrySource(
+            data: positions.withUnsafeBytes { Data($0) },
+            semantic: .vertex,
+            vectorCount: vertexCount,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<SIMD3<Float>>.stride
+        )
+        let normSource = SCNGeometrySource(
+            data: normals.withUnsafeBytes { Data($0) },
+            semantic: .normal,
+            vectorCount: vertexCount,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<SIMD3<Float>>.stride
+        )
+        var indices = [UInt32](repeating: 0, count: vertexCount)
+        for i in 0..<vertexCount { indices[i] = UInt32(i) }
+        let element = SCNGeometryElement(
+            data: indices.withUnsafeBytes { Data($0) },
+            primitiveType: .triangles,
+            primitiveCount: vertexCount / 3,
+            bytesPerIndex: MemoryLayout<UInt32>.size
+        )
+        return SCNGeometry(sources: [posSource, normSource], elements: [element])
     }
 }

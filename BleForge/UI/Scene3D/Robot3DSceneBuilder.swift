@@ -328,12 +328,17 @@ public final class Robot3DSceneRig {
             childJointTagByLink[j.child] = j.id
         }
 
-        // Lookup table for embedded STL assets (supports exact name, basename, and package:// paths)
+        // Lookup table for embedded STL/OBJ assets (supports exact name, basename, stem fallback for .dae -> .stl/.obj)
         var assetByLowerBasename: [String: (key: String, data: Data)] = [:]
         for (k, v) in assets {
-            let base = URL(fileURLWithPath: k).lastPathComponent.lowercased()
+            let url = URL(fileURLWithPath: k)
+            let base = url.lastPathComponent.lowercased()
+            let stem = url.deletingPathExtension().lastPathComponent.lowercased()
             assetByLowerBasename[k.lowercased()] = (k, v)
             assetByLowerBasename[base] = (k, v)
+            if assetByLowerBasename["stem::" + stem] == nil {
+                assetByLowerBasename["stem::" + stem] = (k, v)
+            }
         }
 
         for link in spec.links {
@@ -455,12 +460,15 @@ public final class Robot3DSceneRig {
         switch vis.type {
         case .mesh:
             let rawName = vis.mesh ?? ""
-            let cleanBase = URL(fileURLWithPath: rawName).lastPathComponent.lowercased()
+            let meshURL = URL(fileURLWithPath: rawName)
+            let cleanBase = meshURL.lastPathComponent.lowercased()
+            let cleanStem = meshURL.deletingPathExtension().lastPathComponent.lowercased()
             let node: SCNNode
-            if let hit = assets[rawName.lowercased()] ?? assets[cleanBase],
+            if let hit = assets[rawName.lowercased()] ?? assets[cleanBase] ?? assets["stem::" + cleanStem],
                let loaded = STLMeshLoader.shared.load(data: hit.data, cacheKey: hit.key, material: material) {
                 node = loaded
-            } else if let bundled = STLMeshLoader.shared.loadBundled(name: cleanBase, material: material) {
+            } else if let bundled = STLMeshLoader.shared.loadBundled(name: cleanBase, material: material)
+                ?? STLMeshLoader.shared.loadBundled(name: cleanStem, material: material) {
                 node = bundled
             } else {
                 let fallback = SCNBox(width: 0.08, height: 0.08, length: 0.08, chamferRadius: 0.008)

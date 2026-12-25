@@ -209,6 +209,20 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
         return links.first(where: { !children.contains($0.id) })?.id ?? links.first?.id
     }
 
+    /// Returns all unique mesh filenames/paths referenced across all link visuals.
+    public func referencedMeshPaths() -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for link in links {
+            for vis in link.visuals where vis.type == .mesh {
+                if let m = vis.mesh, !m.isEmpty, seen.insert(m).inserted {
+                    result.append(m)
+                }
+            }
+        }
+        return result
+    }
+
     /// Automatically converts every movable joint (excluding passive spinning rotors/wheels) into teach-pendant specs.
     public func autoJointAxisSpecs() -> [JointAxisSpec] {
         joints.compactMap { j in

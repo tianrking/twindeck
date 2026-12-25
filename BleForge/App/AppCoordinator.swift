@@ -252,6 +252,16 @@ public final class AppCoordinator: ObservableObject {
         _ = applyHotReload(pkg, silentBanner: false, persist: false)
     }
 
+    /// Saves a downloaded Robot Model Hub package into persistent offline cache and registers it in `profiles`.
+    public func saveAndRegisterHubPackage(_ pkg: ProfilePackage) throws {
+        try store.save(pkg)
+        if let idx = profiles.firstIndex(where: { $0.manifest.id == pkg.manifest.id }) {
+            profiles[idx] = pkg
+        } else {
+            profiles.insert(pkg, at: 0)
+        }
+    }
+
     public func exportTemporaryPackageURL(_ package: ProfilePackage) -> URL? {
         try? store.exportToTemporaryFile(package)
     }
