@@ -14,5 +14,8 @@ final class StoreManagerTests: XCTestCase {
     func testStoreManagerInitializesCleanly() {
         let mgr = StoreManager.shared
         XCTAssertFalse(mgr.activePlanSummary.isEmpty)
+        XCTAssertTrue(TwinDeckProductID.proYearly.isRecommended)
+        XCTAssertNotNil(TwinDeckProductID.proYearly.badgeText)
+        XCTAssertNotNil(TwinDeckProductID.proLifetime.badgeText)
     }
 }

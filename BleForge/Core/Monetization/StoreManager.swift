@@ -4,24 +4,87 @@ import SwiftUI
 
 public enum TwinDeckProductID: String, CaseIterable, Identifiable, Sendable {
     case proYearly = "eu.w0x7ce.twindeck.pro.yearly"
-    case proMonthly = "eu.w0x7ce.twindeck.pro.monthly"
     case proLifetime = "eu.w0x7ce.twindeck.pro.lifetime"
+    case proMonthly = "eu.w0x7ce.twindeck.pro.monthly"
 
     public var id: String { rawValue }
 
+    private var isChineseLocale: Bool {
+        LocalizationManager.shared.resolvedLanguageCode.hasPrefix("zh")
+    }
+
     public var fallbackTitle: String {
+        if isChineseLocale {
+            switch self {
+            case .proYearly: return "年度专业版"
+            case .proLifetime: return "永久买断版"
+            case .proMonthly: return "月度灵活版"
+            }
+        }
         switch self {
-        case .proYearly: return "TwinDeck Pro · Yearly"
-        case .proMonthly: return "TwinDeck Pro · Monthly"
-        case .proLifetime: return "TwinDeck Pro · Lifetime"
+        case .proYearly: return "Pro Yearly"
+        case .proLifetime: return "Pro Lifetime"
+        case .proMonthly: return "Pro Monthly"
+        }
+    }
+
+    public var fallbackSubtitle: String {
+        if isChineseLocale {
+            switch self {
+            case .proYearly: return "含 7 天免费试用 · 折合 ¥12.3/月 · 家人共享"
+            case .proLifetime: return "一次性买断无续费 · 永久更新 · 家人共享"
+            case .proMonthly: return "按月订阅 · 适合短期硬件联调 · 随时取消"
+            }
+        }
+        switch self {
+        case .proYearly: return "7-day free trial · $1.67/mo · Family Sharing"
+        case .proLifetime: return "One-time payment · No renewals · Family Sharing"
+        case .proMonthly: return "Billed monthly · Cancel anytime"
         }
     }
 
     public var fallbackPrice: String {
+        if isChineseLocale {
+            switch self {
+            case .proYearly: return "¥148"
+            case .proLifetime: return "¥328"
+            case .proMonthly: return "¥22"
+            }
+        }
         switch self {
-        case .proYearly: return "¥128 / yr"
-        case .proMonthly: return "¥18 / mo"
-        case .proLifetime: return "¥198"
+        case .proYearly: return "$19.99"
+        case .proLifetime: return "$49.99"
+        case .proMonthly: return "$2.99"
+        }
+    }
+
+    public var periodSuffix: String {
+        if isChineseLocale {
+            switch self {
+            case .proYearly: return "/ 年"
+            case .proLifetime: return "永久"
+            case .proMonthly: return "/ 月"
+            }
+        }
+        switch self {
+        case .proYearly: return "/ yr"
+        case .proLifetime: return "once"
+        case .proMonthly: return "/ mo"
+        }
+    }
+
+    public var badgeText: String? {
+        if isChineseLocale {
+            switch self {
+            case .proYearly: return "最推荐 · 省 44%"
+            case .proLifetime: return "一次买断"
+            case .proMonthly: return nil
+            }
+        }
+        switch self {
+        case .proYearly: return "Best Value · Save 44%"
+        case .proLifetime: return "One-Time"
+        case .proMonthly: return nil
         }
     }
 

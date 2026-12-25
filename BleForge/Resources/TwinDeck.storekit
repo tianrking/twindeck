@@ -3,22 +3,22 @@
   "nonRenewingSubscriptions" : [],
   "products" : [
     {
-      "displayPrice" : "198",
+      "displayPrice" : "328",
       "familyShareable" : true,
       "internalID" : "TD_PRO_LIFETIME_01",
       "localizations" : [
         {
-          "description" : "One-time unlock for unlimited URDF/STL 3D hot-reload, cloud Relay/MQTT rooms, and CI WebSocket bridge.",
+          "description" : "One-time purchase with Family Sharing. Permanent access to 120+ offline URDF/STL robots, custom URDF hot-reload, Relay/MQTT, and CI WebSocket bridge.",
           "displayName" : "TwinDeck Pro (Lifetime)",
           "locale" : "en_US"
         },
         {
-          "description" : "一次买断，永久解锁无限自定义 URDF/STL 动态装配、跨网段 Relay/MQTT 房间与 WebSocket 自动化透传网关。",
+          "description" : "一次买断且支持家人共享，永久解锁 120+ 社区离线机器人、无限自定义 URDF/STL 热加载、Relay/MQTT 与 WS 透传网关。",
           "displayName" : "TwinDeck Pro 永久专业版",
           "locale" : "zh_CN"
         },
         {
-          "description" : "買い切りでカスタムURDF/STL 3Dホットリロード、Relay/MQTT、WebSocketゲートウェイを永久アンロック。",
+          "description" : "買い切り＋ファミリー共有対応。120種以上のオフラインURDF/STLモデル、Relay/MQTT、WebSocketゲートウェイを永久アンロック。",
           "displayName" : "TwinDeck Pro 買い切り版",
           "locale" : "ja"
         }
@@ -66,19 +66,19 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "18",
+          "displayPrice" : "22",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "TD_PRO_MONTHLY_01",
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Unlock unlimited custom URDF/STL 3D rigs, cloud Relay/MQTT rooms, and CI WebSocket bridge.",
+              "description" : "Flexible monthly plan. Cancel anytime. Full access to custom URDF/STL hot-reload, Relay/MQTT, and CI WS bridge.",
               "displayName" : "TwinDeck Pro Monthly",
               "locale" : "en_US"
             },
             {
-              "description" : "按月订阅：解锁无限自定义 URDF/STL 动态结构导入、跨网段中继/MQTT 与 WebSocket 自动化网关。",
+              "description" : "按月灵活订阅，随时可取消：解锁无限自定义 URDF/STL 热加载、跨网段中继/MQTT 与 WS 自动化网关。",
               "displayName" : "TwinDeck Pro 月度会员",
               "locale" : "zh_CN"
             }
@@ -92,7 +92,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "128",
+          "displayPrice" : "148",
           "familyShareable" : true,
           "groupNumber" : 1,
           "internalID" : "TD_PRO_YEARLY_01",
@@ -103,12 +103,12 @@
           },
           "localizations" : [
             {
-              "description" : "Best value (Save 40%) with 7-day free trial. Full URDF/STL 3D hot-reload, Relay/MQTT & WS Bridge.",
+              "description" : "Best value (Save 44%) with 7-day free trial & Family Sharing. Full 120+ URDF/STL Hub, Relay/MQTT & WS Bridge.",
               "displayName" : "TwinDeck Pro Yearly",
               "locale" : "en_US"
             },
             {
-              "description" : "年度订阅立省 40%（含 7 天免费试用）：完整解锁自定义 URDF/STL 3D 热加载、Relay/MQTT 与 WS 透传。",
+              "description" : "最受欢迎（立省 44%，折合 ¥12.3/月），含 7 天免费试用与家人共享：完整解锁 120+ 社区模型与全通道研发套件。",
               "displayName" : "TwinDeck Pro 年度会员",
               "locale" : "zh_CN"
             }
