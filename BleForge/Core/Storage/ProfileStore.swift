@@ -2,7 +2,8 @@ import Foundation
 import UniformTypeIdentifiers
 
 public extension UTType {
-    static let bleForgeProfile = UTType(exportedAs: "eu.w0x7ce.bleforge.profile", conformingTo: .data)
+    static let bleForgeProfile = UTType(exportedAs: "eu.w0x7ce.twindeck.profile", conformingTo: .data)
+    static let twinDeckProfile = bleForgeProfile
 }
 
 public final class ProfileStore {

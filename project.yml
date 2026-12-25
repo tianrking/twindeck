@@ -32,7 +32,7 @@ targets:
       - sdk: libz.tbd
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.bleforge
+        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.twindeck
         PRODUCT_NAME: BleForge
         SWIFT_OBJC_BRIDGING_HEADER: BleForge/App/BleForge-Bridging-Header.h
         HEADER_SEARCH_PATHS:
@@ -46,6 +46,7 @@ targets:
     scheme:
       testTargets:
         - BleForgeTests
+      storeKitConfiguration: BleForge/Resources/TwinDeck.storekit
 
   BleForgeTests:
     type: bundle.unit-test
@@ -56,7 +57,7 @@ targets:
       - target: BleForge
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.bleforge.tests
+        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.twindeck.tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/BleForge.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BleForge"
         BUNDLE_LOADER: "$(TEST_HOST)"

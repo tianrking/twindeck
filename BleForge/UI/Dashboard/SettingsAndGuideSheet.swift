@@ -82,9 +82,23 @@ public struct SettingsAndGuideSheet: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("应用名称", value: "BleForge")
-                    LabeledContent("Bundle ID", value: "eu.w0x7ce.bleforge")
-                    LabeledContent("版本", value: "1.0.0")
+                    HStack(spacing: 12) {
+                        Image("TwinDeckLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("TwinDeck · 孪控台")
+                                .font(.headline)
+                            Text("可编程 3D 数字孪生 & BLE 硬件工作台")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    LabeledContent("Bundle ID", value: "eu.w0x7ce.twindeck")
+                    LabeledContent("版本", value: "1.1.0")
                 }
             }
             .navigationTitle("联调指南与合规")

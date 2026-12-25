@@ -49,10 +49,10 @@ public final class LANHotReloadServer {
     public var onWSCommand: ((WSBridgeCommand, @escaping (WSBridgeEventEnvelope) -> Void) -> Void)?
     public var welcomeSnapshotProvider: (() -> WSBridgeEventEnvelope)?
 
-    private let queue = DispatchQueue(label: "eu.w0x7ce.bleforge.lan-server", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "eu.w0x7ce.twindeck.lan-server", qos: .userInitiated)
     private var listener: NWListener?
     private var wsClients: [UUID: WSClientSession] = [:]
-    private let maxBodyBytes = 4 * 1024 * 1024
+    private let maxBodyBytes = 16 * 1024 * 1024
 
     public private(set) var isRunning: Bool = false
     public private(set) var boundPort: UInt16 = 0
@@ -70,7 +70,7 @@ public final class LANHotReloadServer {
         }
     }
 
-    public func start(port: UInt16 = 8765, serviceName: String = "BleForge", enableBonjour: Bool = true) {
+    public func start(port: UInt16 = 8765, serviceName: String = "TwinDeck", enableBonjour: Bool = true) {
         queue.async { [weak self] in
             guard let self else { return }
             self.stopLocked()
@@ -88,7 +88,7 @@ public final class LANHotReloadServer {
                 }
 
                 if enableBonjour {
-                    listener.service = NWListener.Service(name: serviceName, type: "_bleforge._tcp")
+                    listener.service = NWListener.Service(name: serviceName, type: "_twindeck._tcp")
                 }
 
                 listener.stateUpdateHandler = { [weak self] state in

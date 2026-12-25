@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>BleForge</string>
+	<string>TwinDeck</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -49,11 +49,12 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>BleForge 需要蓝牙权限以扫描、连接并调试 BLE 智能硬件与机器人设备。</string>
+	<string>TwinDeck 需要蓝牙权限以扫描、连接并调试 BLE 智能硬件、机器人与 PX4 飞控设备。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>BleForge 需要本地网络权限以接收 PC 端局域网实时热重载推送、Bonjour 发现、双向 WebSocket 透传网关及连接局域网 MQTT/中继服务器。</string>
+	<string>TwinDeck 需要本地网络权限以接收 PC 端局域网实时热重载推送、Bonjour 发现、双向 WebSocket 透传网关及连接局域网 MQTT/中继服务器。</string>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_twindeck._tcp</string>
 		<string>_bleforge._tcp</string>
 	</array>
 	<key>UIBackgroundModes</key>
@@ -68,12 +69,12 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>BleForge Profile Package</string>
+			<string>TwinDeck Profile Package</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>eu.w0x7ce.bleforge.profile</string>
+				<string>eu.w0x7ce.twindeck.profile</string>
 			</array>
 		</dict>
 	</array>
@@ -85,18 +86,19 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>BleForge Profile Package</string>
+			<string>TwinDeck Profile Package</string>
 			<key>UTTypeIdentifier</key>
-			<string>eu.w0x7ce.bleforge.profile</string>
+			<string>eu.w0x7ce.twindeck.profile</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
+					<string>tdpkg</string>
 					<string>blepkg</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>
-					<string>application/vnd.bleforge.profile</string>
+					<string>application/vnd.twindeck.profile</string>
 				</array>
 			</dict>
 		</dict>
