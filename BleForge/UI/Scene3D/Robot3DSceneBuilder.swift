@@ -270,6 +270,7 @@ public final class Robot3DSceneRig {
         torus.materials = [ringIdleMat]
         let ringNode = SCNNode(geometry: torus)
         ringNode.name = "joint:\(id)"
+        ringNode.isHidden = true // Clean robot body by default; shown on demand when editing or axis-overlay is enabled
         if abs(axis.z) > 0.9 {
             ringNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
         } else if abs(axis.x) > 0.9 {
@@ -452,6 +453,7 @@ public final class Robot3DSceneRig {
             }
         }
         indicator.name = "joint:\(id)"
+        indicator.isHidden = true
         node.addChildNode(indicator)
         jointIndicators[id] = indicator
     }
@@ -1008,7 +1010,9 @@ public final class Robot3DSceneRig {
         jointAngles: [String: Double],
         telemetry: [String: AnyValue],
         selectedJointID: String?,
-        lockedJointIDs: Set<String>
+        lockedJointIDs: Set<String>,
+        showAllJointRings: Bool = false,
+        showActiveJointRing: Bool = false
     ) {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.0 // Zero-latency instant tracking during drag & slider motion
@@ -1028,14 +1032,19 @@ public final class Robot3DSceneRig {
 
             if let ring = jointIndicators[id] {
                 if lockedJointIDs.contains(id) {
+                    ring.isHidden = false
                     ring.geometry?.firstMaterial = ringLockedMat
-                    ring.scale = SCNVector3(1.18, 1.18, 1.18)
-                } else if selectedJointID == id {
+                    ring.scale = SCNVector3(1.15, 1.15, 1.15)
+                } else if selectedJointID == id && (showActiveJointRing || showAllJointRings) {
+                    ring.isHidden = false
                     ring.geometry?.firstMaterial = ringSelectedMat
-                    ring.scale = SCNVector3(1.26, 1.26, 1.26)
-                } else {
+                    ring.scale = SCNVector3(1.22, 1.22, 1.22)
+                } else if showAllJointRings {
+                    ring.isHidden = false
                     ring.geometry?.firstMaterial = ringIdleMat
                     ring.scale = SCNVector3(0.95, 0.95, 0.95)
+                } else {
+                    ring.isHidden = true
                 }
             }
         }

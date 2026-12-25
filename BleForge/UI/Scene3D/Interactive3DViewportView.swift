@@ -191,6 +191,19 @@ public struct Interactive3DViewportView: View {
                     .foregroundStyle(coordinator.connectionState.isConnected ? ForgeTheme.success : ForgeTheme.accent)
                     .clipShape(Capsule())
 
+                if !jointSpecs.isEmpty {
+                    Button {
+                        prefs.show3DJointRings.toggle()
+                        ForgeHaptics.light()
+                    } label: {
+                        Image(systemName: prefs.show3DJointRings ? "circle.circle.fill" : "circle.dashed")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(prefs.show3DJointRings ? ForgeTheme.accent : .secondary)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
                 Button {
                     resetCameraToken += 1
                     ForgeHaptics.light()
@@ -661,6 +674,7 @@ public struct Interactive3DViewportView: View {
                 lockedJointIDs: lockedJointIDs,
                 resetCameraToken: resetCameraToken,
                 showFloorGrid: prefs.show3DFloorGrid,
+                showAllJointRings: prefs.show3DJointRings,
                 onSelectJoint: { jID in
                     withAnimation(.easeInOut(duration: 0.16)) {
                         selectedJointID = jID
@@ -871,6 +885,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let lockedJointIDs: Set<String>
     let resetCameraToken: Int
     let showFloorGrid: Bool
+    let showAllJointRings: Bool
     let onSelectJoint: (String) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Bool) -> Void
@@ -929,7 +944,9 @@ private struct SceneKitRepresentable: UIViewRepresentable {
             jointAngles: jointAngles,
             telemetry: telemetry,
             selectedJointID: selectedJointID,
-            lockedJointIDs: lockedJointIDs
+            lockedJointIDs: lockedJointIDs,
+            showAllJointRings: showAllJointRings,
+            showActiveJointRing: interactionMode == .dragJoint || interactionMode == .dragIK
         )
     }
 

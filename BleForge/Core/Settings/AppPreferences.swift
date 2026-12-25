@@ -56,6 +56,7 @@ public final class AppPreferences: ObservableObject {
         public static let keepAwake = "eu.w0x7ce.twindeck.pref.keep_awake"
         public static let show3DDefault = "eu.w0x7ce.twindeck.pref.show_3d_default"
         public static let show3DGrid = "eu.w0x7ce.twindeck.pref.show_3d_grid"
+        public static let show3DJointRings = "eu.w0x7ce.twindeck.pref.show_3d_joint_rings"
         public static let bleRateHz = "eu.w0x7ce.twindeck.pref.ble_rate_hz"
         public static let wsBridge = "eu.w0x7ce.twindeck.pref.ws_bridge"
         public static let autoSelfDesc = "eu.w0x7ce.twindeck.pref.auto_self_desc"
@@ -85,6 +86,10 @@ public final class AppPreferences: ObservableObject {
 
     @Published public var show3DFloorGrid: Bool {
         didSet { defaults.set(show3DFloorGrid, forKey: Keys.show3DGrid) }
+    }
+
+    @Published public var show3DJointRings: Bool {
+        didSet { defaults.set(show3DJointRings, forKey: Keys.show3DJointRings) }
     }
 
     @Published public var bleCommandRateHz: Int {
@@ -118,6 +123,7 @@ public final class AppPreferences: ObservableObject {
         self.keepScreenAwake = defaults.object(forKey: Keys.keepAwake) as? Bool ?? false
         self.show3DByDefault = defaults.object(forKey: Keys.show3DDefault) as? Bool ?? true
         self.show3DFloorGrid = defaults.object(forKey: Keys.show3DGrid) as? Bool ?? true
+        self.show3DJointRings = defaults.object(forKey: Keys.show3DJointRings) as? Bool ?? false
         let savedRate = defaults.integer(forKey: Keys.bleRateHz)
         self.bleCommandRateHz = [10, 20, 30].contains(savedRate) ? savedRate : 20
         self.wsBridgeEnabled = defaults.object(forKey: Keys.wsBridge) as? Bool ?? true
@@ -133,6 +139,7 @@ public final class AppPreferences: ObservableObject {
         keepScreenAwake = false
         show3DByDefault = true
         show3DFloorGrid = true
+        show3DJointRings = false
         bleCommandRateHz = 20
         wsBridgeEnabled = true
         autoFetchSelfDescribing = true

@@ -74,6 +74,7 @@ public struct SettingsAndGuideSheet: View {
                 Section(L10n.bi("3D 数字孪生与发包频率", "3D Digital Twin & BLE Rate")) {
                     Toggle(L10n.bi("工作台默认显示 3D 视口", "Show 3D Twin by Default"), isOn: $prefs.show3DByDefault)
                     Toggle(L10n.bi("显示 3D 地面参考网格", "Show 3D Reference Grid"), isOn: $prefs.show3DFloorGrid)
+                    Toggle(L10n.bi("常显所有关节运动轴环", "Always Show All Joint Axis Rings"), isOn: $prefs.show3DJointRings)
                     Picker(L10n.bi("实时拖动 BLE 发包频率", "Live Drag TX Cadence"), selection: $prefs.bleCommandRateHz) {
                         Text(L10n.bi("10 Hz (省电稳定)", "10 Hz (Power Saver)")).tag(10)
                         Text(L10n.bi("20 Hz (推荐平衡)", "20 Hz (Balanced)")).tag(20)
