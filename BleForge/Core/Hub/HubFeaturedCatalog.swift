@@ -8,10 +8,10 @@ public enum HubSourceKind: String, Codable, Equatable, Sendable {
 
     public var badgeText: String {
         switch self {
-        case .curated: return "精选直连"
+        case .curated: return L10n.bi("精选直连", "Verified Direct")
         case .huggingFace: return "HuggingFace"
         case .github: return "GitHub"
-        case .customURL: return "自定义源"
+        case .customURL: return L10n.bi("自定义源", "Custom Source")
         }
     }
 }
@@ -87,6 +87,29 @@ public struct HubRobotEntry: Codable, Identifiable, Equatable, Hashable, Sendabl
             .replacingOccurrences(of: " ", with: "-")
         return "eu.w0x7ce.hub.\(safe)"
     }
+
+    public var localizedSummary: String {
+        if L10n.isChinese { return summary }
+        if repoType == .github {
+            let pathText = urdfPath.map { " · \($0)" } ?? ""
+            return "Verified open-source URDF + STL/OBJ robot (\(repoID)\(pathText)). Ready for offline 3D digital twin & BLE control."
+        }
+        if repoType == .hfModel || repoType == .hfDataset {
+            return "HuggingFace \(repoType == .hfDataset ? "embodied dataset" : "robotics model") (\(repoID)) paired with interactive 3D digital twin & BLE teach-pendant."
+        }
+        return summary
+    }
+
+    public var localizedDOFHint: String {
+        if L10n.isChinese { return dofHint }
+        let s = dofHint
+        if s.contains("工业与协作机械臂") || s.contains("机械臂") { return "Articulated Arm" }
+        if s.contains("人形") || s.contains("移动操作") { return "Humanoid / Mobile" }
+        if s.contains("四足") || s.contains("足式") || s.contains("轮足") { return "Quadruped / Legged" }
+        if s.contains("灵巧手") || s.contains("夹爪") { return "Dexterous Hand" }
+        if s.contains("载具") || s.contains("无人机") || s.contains("底盘") { return "Vehicle / Drone" }
+        return s.replacingOccurrences(of: "夹爪", with: "Gripper").replacingOccurrences(of: "协作臂", with: "Arm")
+    }
 }
 
 /// Verified, live-downloadable featured catalog covering HuggingFace LeRobot, NVIDIA Isaac Sim,
@@ -125,7 +148,7 @@ public enum HubFeaturedCatalog {
             ),
             HubRobotEntry(
                 id: "nv-groot-n1-7",
-                name: "NVIDIA GR00T N1.7-3B 具身基础模型",
+                name: "NVIDIA GR00T N1.7-3B",
                 organization: "NVIDIA · GR00T",
                 category: "人形 / 移动操作",
                 summary: "NVIDIA 最新 GR00T N1.7 通用人形具身基础模型（HuggingFace 官方仓库），自动绑定双足人形示教台",
@@ -139,7 +162,7 @@ public enum HubFeaturedCatalog {
             ),
             HubRobotEntry(
                 id: "nv-groot-n1-6",
-                name: "NVIDIA GR00T N1.6-3B 人形基础模型",
+                name: "NVIDIA GR00T N1.6-3B",
                 organization: "NVIDIA · GR00T",
                 category: "人形 / 移动操作",
                 summary: "NVIDIA GR00T N1.6 开源人形 VLA 模型（nvidia/GR00T-N1.6-3B），一键加载全身关节 3D 孪生",

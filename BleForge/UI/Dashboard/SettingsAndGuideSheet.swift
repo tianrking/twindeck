@@ -52,7 +52,7 @@ public struct SettingsAndGuideSheet: View {
                 }
 
                 // 2. Global Appearance, Language & Ergonomics
-                Section("外观与通用") {
+                Section(L10n.bi("外观与通用", "Appearance & General")) {
                     Picker(L10n.t("lang.title"), selection: $l10n.selectedLanguage) {
                         ForEach(AppLanguage.allCases) { lang in
                             Text(lang.nativeDisplayName).tag(lang)
@@ -60,45 +60,45 @@ public struct SettingsAndGuideSheet: View {
                     }
                     .pickerStyle(.navigationLink)
 
-                    Picker("外观主题", selection: $prefs.appearanceMode) {
+                    Picker(L10n.bi("外观主题", "Appearance"), selection: $prefs.appearanceMode) {
                         ForEach(AppAppearanceMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
                     }
 
-                    Toggle("触觉反馈 (Haptics)", isOn: $prefs.hapticsEnabled)
-                    Toggle("调试期间屏幕常亮", isOn: $prefs.keepScreenAwake)
+                    Toggle(L10n.bi("触觉反馈 (Haptics)", "Haptic Feedback"), isOn: $prefs.hapticsEnabled)
+                    Toggle(L10n.bi("调试期间屏幕常亮", "Keep Screen Awake"), isOn: $prefs.keepScreenAwake)
                 }
 
                 // 3. 3D Digital Twin & Hardware Control Cadence
-                Section("3D 数字孪生与发包频率") {
-                    Toggle("工作台默认显示 3D 视口", isOn: $prefs.show3DByDefault)
-                    Toggle("显示 3D 地面参考网格", isOn: $prefs.show3DFloorGrid)
-                    Picker("实时拖动 BLE 发包频率", selection: $prefs.bleCommandRateHz) {
-                        Text("10 Hz (省电稳定)").tag(10)
-                        Text("20 Hz (推荐平衡)").tag(20)
-                        Text("30 Hz (高速响应)").tag(30)
+                Section(L10n.bi("3D 数字孪生与发包频率", "3D Digital Twin & BLE Rate")) {
+                    Toggle(L10n.bi("工作台默认显示 3D 视口", "Show 3D Twin by Default"), isOn: $prefs.show3DByDefault)
+                    Toggle(L10n.bi("显示 3D 地面参考网格", "Show 3D Reference Grid"), isOn: $prefs.show3DFloorGrid)
+                    Picker(L10n.bi("实时拖动 BLE 发包频率", "Live Drag TX Cadence"), selection: $prefs.bleCommandRateHz) {
+                        Text(L10n.bi("10 Hz (省电稳定)", "10 Hz (Power Saver)")).tag(10)
+                        Text(L10n.bi("20 Hz (推荐平衡)", "20 Hz (Balanced)")).tag(20)
+                        Text(L10n.bi("30 Hz (高速响应)", "30 Hz (High Rate)")).tag(30)
                     }
                 }
 
                 // 4. BLE, Hot-Reload Channels & Model Hub Mirror
-                Section("蓝牙、热重载通道与网络镜像") {
+                Section(L10n.bi("蓝牙、热重载通道与网络镜像", "BLE, Channels & Mirrors")) {
                     Button {
                         showChannelSheet = true
                     } label: {
                         HStack {
-                            Label("配置通道 1 (LAN / Relay / MQTT)", systemImage: "slider.horizontal.3")
+                            Label(L10n.bi("配置通道 1 (LAN / Relay / MQTT)", "Configure Channel 1 (LAN/Relay/MQTT)"), systemImage: "slider.horizontal.3")
                             Spacer()
-                            Text(coordinator.lanRunning ? "LAN 在线" : "已暂停")
+                            Text(coordinator.lanRunning ? L10n.bi("LAN 在线", "LAN Live") : L10n.bi("已暂停", "Paused"))
                                 .font(.caption2)
                                 .foregroundStyle(coordinator.lanRunning ? ForgeTheme.success : .secondary)
                         }
                     }
 
-                    Toggle("启用双向 WebSocket BLE 透传网关", isOn: $coordinator.wsBridgeEnabled)
-                    Toggle("连上硬件自动拉取 BLE 自描述面板", isOn: $coordinator.autoFetchSelfDescribing)
+                    Toggle(L10n.bi("启用双向 WebSocket BLE 透传网关", "WebSocket BLE Bridge"), isOn: $coordinator.wsBridgeEnabled)
+                    Toggle(L10n.bi("连上硬件自动拉取 BLE 自描述面板", "Auto-Fetch BLE Self-Describing"), isOn: $coordinator.autoFetchSelfDescribing)
 
-                    Picker("社区模型下载镜像策略", selection: $prefs.hubMirrorPolicy) {
+                    Picker(L10n.bi("社区模型下载镜像策略", "Model Hub Mirror Policy"), selection: $prefs.hubMirrorPolicy) {
                         ForEach(HubMirrorPolicy.allCases) { p in
                             Text(p.displayName).tag(p)
                         }

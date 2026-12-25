@@ -211,7 +211,7 @@ public struct DashboardView: View {
     private var connectionSummaryText: String {
         switch coordinator.connectionState {
         case .disconnected:
-            return "\(L10n.t("dashboard.disconnected")) (\(coordinator.transportMode.rawValue))"
+            return "\(L10n.t("dashboard.disconnected")) (\(coordinator.transportMode.localizedName))"
         case .connecting(let name):
             return "\(L10n.t("dashboard.connecting")) \(name)…"
         case .connected(let dev):
@@ -243,11 +243,11 @@ public struct DashboardView: View {
             Image(systemName: event.succeeded ? "bolt.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(event.succeeded ? ForgeTheme.success : ForgeTheme.danger)
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.succeeded ? "热重载成功（BLE 保持在线）" : "热重载校验失败（已保留旧版）")
+                Text(event.succeeded ? L10n.t("dashboard.reload_ok") : L10n.t("dashboard.reload_fail"))
                     .font(.caption.weight(.bold))
                 Text(event.succeeded
-                     ? "来源: \(event.source.displayName) · rev \(event.revision)"
-                     : (event.errorMessage ?? "未知错误"))
+                     ? "\(L10n.bi("来源", "Source")): \(event.source.displayName) · rev \(event.revision)"
+                     : (event.errorMessage ?? "Error"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

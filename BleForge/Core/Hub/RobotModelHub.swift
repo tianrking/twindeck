@@ -28,6 +28,18 @@ public enum HubSearchProvider: String, CaseIterable, Identifiable {
     case custom = "我的自建源"
 
     public var id: String { rawValue }
+
+    public var localizedTitle: String {
+        switch self {
+        case .featured: return L10n.bi("精选库", "Featured")
+        case .nvidiaIsaac: return "NVIDIA Isaac"
+        case .robotDescriptions: return L10n.bi("百款 URDF 库", "100+ URDFs")
+        case .huggingFace: return "HuggingFace"
+        case .github: return "GitHub URDF"
+        case .downloaded: return L10n.bi("已下载离线", "Offline")
+        case .custom: return L10n.bi("我的自建源", "Custom")
+        }
+    }
 }
 
 /// Offline-map-style Robot Model Hub supporting:

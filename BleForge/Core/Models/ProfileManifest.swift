@@ -47,18 +47,18 @@ public enum Model3DType: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .arm7: return "7 轴机械臂 (Franka)"
-        case .arm6: return "6 轴机械臂 (UR)"
-        case .humanoid: return "双足人形机器人"
-        case .quadruped: return "12 轴四足机器狗"
-        case .hand: return "五指灵巧手"
-        case .rover: return "移动底盘 / Rover"
-        case .multicopter: return "PX4 多旋翼无人机"
-        case .fixedWing: return "PX4 固定翼飞机"
-        case .vtol: return "PX4 垂起 VTOL"
-        case .helicopter: return "PX4 无人直升机"
-        case .usv: return "PX4 无人船 USV"
-        case .uuv: return "PX4 水下潜航器 UUV"
+        case .arm7: return L10n.bi("7 轴机械臂 (Franka)", "7-DOF Arm (Franka FR3)")
+        case .arm6: return L10n.bi("6 轴机械臂 (UR)", "6-DOF Arm (UR10e)")
+        case .humanoid: return L10n.bi("双足人形机器人", "Humanoid (Unitree G1)")
+        case .quadruped: return L10n.bi("12 轴四足机器狗", "12-DOF Quadruped (Go2)")
+        case .hand: return L10n.bi("五指灵巧手", "Dexterous Hand (Allegro)")
+        case .rover: return L10n.bi("移动底盘 / Rover", "UGV Rover (Husky)")
+        case .multicopter: return L10n.bi("PX4 多旋翼无人机", "PX4 Multicopter")
+        case .fixedWing: return L10n.bi("PX4 固定翼飞机", "PX4 Fixed-Wing")
+        case .vtol: return L10n.bi("PX4 垂起 VTOL", "PX4 Tiltrotor VTOL")
+        case .helicopter: return L10n.bi("PX4 无人直升机", "PX4 Helicopter")
+        case .usv: return L10n.bi("PX4 无人船 USV", "PX4 USV Boat")
+        case .uuv: return L10n.bi("PX4 水下潜航器 UUV", "PX4 BlueROV2 UUV")
         case .custom: return L10n.t("scene3d.dynamic_urdf_badge")
         }
     }

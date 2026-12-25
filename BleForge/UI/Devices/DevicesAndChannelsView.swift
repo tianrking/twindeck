@@ -9,17 +9,17 @@ public struct DevicesAndChannelsView: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section("通道 1：PC 热重载 / WS 双向网关 / 中继 / MQTT") {
+                Section(L10n.bi("通道 1：PC 热重载 / WS 双向网关 / 中继 / MQTT", "Channel 1: LAN Hot-Reload / WS Bridge / Relay / MQTT")) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Label("局域网 HTTP 热重载 (Bonjour)", systemImage: "bolt.horizontal.circle.fill")
+                            Label(L10n.bi("局域网 HTTP 热重载 (Bonjour)", "LAN HTTP Hot-Reload (Bonjour)"), systemImage: "bolt.horizontal.circle.fill")
                                 .font(.subheadline.weight(.semibold))
                             Text(coordinator.lanURLText)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("复制") {
+                        Button(L10n.t("settings.copy")) {
                             UIPasteboard.general.string = coordinator.lanURLText
                             ForgeHaptics.light()
                         }
@@ -30,9 +30,9 @@ public struct DevicesAndChannelsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Label("双向 WebSocket BLE 透传网关", systemImage: "arrow.left.arrow.right.circle.fill")
+                                Label(L10n.bi("双向 WebSocket BLE 透传网关", "Bidirectional WebSocket BLE Bridge"), systemImage: "arrow.left.arrow.right.circle.fill")
                                     .font(.subheadline.weight(.semibold))
-                                Text("在线 \(coordinator.wsClientCount)")
+                                Text(L10n.bi("在线 \(coordinator.wsClientCount)", "Live \(coordinator.wsClientCount)"))
                                     .font(.caption2.monospacedDigit().weight(.bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1)
@@ -47,7 +47,7 @@ public struct DevicesAndChannelsView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer()
-                        Button("复制") {
+                        Button(L10n.t("settings.copy")) {
                             UIPasteboard.general.string = coordinator.wsURLText
                             ForgeHaptics.light()
                         }
@@ -57,14 +57,14 @@ public struct DevicesAndChannelsView: View {
 
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Label("Relay 中继房间", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            Label(L10n.bi("Relay 中继房间", "Relay Room"), systemImage: "arrow.triangle.2.circlepath.circle.fill")
                                 .font(.subheadline.weight(.semibold))
                             Text("\(coordinator.relayConfig.room) · \(coordinator.relayStatusText)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("拉取") {
+                        Button(L10n.bi("拉取", "Pull")) {
                             coordinator.fetchRelayLatest()
                         }
                         .buttonStyle(.bordered)
@@ -73,7 +73,7 @@ public struct DevicesAndChannelsView: View {
 
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Label("MQTT 3.1.1 订阅", systemImage: "antenna.radiowaves.left.and.right")
+                            Label(L10n.bi("MQTT 3.1.1 订阅", "MQTT 3.1.1 Broker"), systemImage: "antenna.radiowaves.left.and.right")
                                 .font(.subheadline.weight(.semibold))
                             Text("\(coordinator.mqttConfig.topic) · \(coordinator.mqttStatusText)")
                                 .font(.caption2)
@@ -88,23 +88,23 @@ public struct DevicesAndChannelsView: View {
                     Button {
                         showChannelSheet = true
                     } label: {
-                        Label("配置热重载通道 (LAN / Relay / MQTT)", systemImage: "slider.horizontal.3")
+                        Label(L10n.bi("配置热重载通道 (LAN / Relay / MQTT)", "Configure Hot-Reload Channels"), systemImage: "slider.horizontal.3")
                     }
                 }
 
-                Section("蓝牙通信模式") {
-                    Picker("传输后端", selection: Binding(
+                Section(L10n.bi("蓝牙通信模式", "BLE Transport")) {
+                    Picker(L10n.bi("传输后端", "Backend"), selection: Binding(
                         get: { coordinator.transportMode },
                         set: { coordinator.switchTransportMode(to: $0) }
                     )) {
                         ForEach(TransportMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
+                            Text(mode.localizedName).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
 
                     HStack {
-                        Text("状态")
+                        Text(L10n.bi("状态", "Status"))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(coordinator.bluetoothStatusText)
@@ -113,17 +113,17 @@ public struct DevicesAndChannelsView: View {
                 }
 
                 if coordinator.connectionState.isConnected {
-                    Section("当前已连接设备") {
+                    Section(L10n.bi("当前已连接设备", "Connected Device")) {
                         if let dev = coordinator.connectionState.connectedDevice {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(dev.name).font(.headline)
-                                    Text("MTU: \(coordinator.activeTransport.negotiatedWriteMTU) B · 服务数: \(coordinator.discoveredServices.count)")
+                                    Text(L10n.bi("MTU: \(coordinator.activeTransport.negotiatedWriteMTU) B · 服务数: \(coordinator.discoveredServices.count)", "MTU: \(coordinator.activeTransport.negotiatedWriteMTU) B · Services: \(coordinator.discoveredServices.count)"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("断开", role: .destructive) {
+                                Button(L10n.t("dashboard.disconnect"), role: .destructive) {
                                     coordinator.disconnect()
                                 }
                                 .buttonStyle(.bordered)
@@ -134,17 +134,17 @@ public struct DevicesAndChannelsView: View {
                         NavigationLink {
                             GATTExplorerView(coordinator: coordinator)
                         } label: {
-                            Label("打开 GATT 底层浏览器", systemImage: "list.bullet.rectangle")
+                            Label(L10n.bi("打开 GATT 底层浏览器", "Open GATT Service Explorer"), systemImage: "list.bullet.rectangle")
                         }
 
                         if coordinator.connectedSupportsSelfDescribing {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
-                                    Label("通道 2：硬件 BLE 自描述加载", systemImage: "cpu.fill")
+                                    Label(L10n.bi("通道 2：硬件 BLE 自描述加载", "Channel 2: Hardware BLE Self-Describing"), systemImage: "cpu.fill")
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(ForgeTheme.success)
                                     Spacer()
-                                    Button("从硬件拉取面板") {
+                                    Button(L10n.bi("从硬件拉取面板", "Fetch from MCU")) {
                                         coordinator.triggerSelfDescribingFetch()
                                     }
                                     .buttonStyle(.borderedProminent)
@@ -201,7 +201,7 @@ public struct DevicesAndChannelsView: View {
                                         Text(dev.name)
                                             .font(.subheadline.weight(.semibold))
                                         if dev.supportsSelfDescribing {
-                                            Text("自描述")
+                                            Text(L10n.bi("自描述", "Self-Desc"))
                                                 .font(.caption2.weight(.bold))
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
@@ -215,7 +215,7 @@ public struct DevicesAndChannelsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("连接") {
+                                Button(L10n.bi("连接", "Connect")) {
                                     coordinator.connect(device: dev)
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -226,7 +226,7 @@ public struct DevicesAndChannelsView: View {
                     }
                 } header: {
                     HStack {
-                        Text("周边 BLE 设备")
+                        Text(L10n.bi("周边 BLE 设备", "Nearby BLE Devices"))
                         Spacer()
                         if coordinator.isScanning {
                             ProgressView().controlSize(.mini)
@@ -250,7 +250,7 @@ public struct DevicesAndChannelsView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(coordinator.isScanning ? "停止扫描" : "扫描") {
+                    Button(coordinator.isScanning ? L10n.bi("停止扫描", "Stop") : L10n.bi("扫描", "Scan")) {
                         coordinator.isScanning ? coordinator.stopScan() : coordinator.startScan()
                     }
                 }

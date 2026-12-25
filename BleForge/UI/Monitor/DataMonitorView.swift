@@ -39,9 +39,9 @@ public struct DataMonitorView: View {
 
                 if filteredRecords.isEmpty {
                     ContentUnavailableView(
-                        "等待蓝牙数据流",
+                        L10n.bi("等待蓝牙数据流", "Waiting for BLE & WS Frames"),
                         systemImage: "waveform.and.magnifyingglass",
-                        description: Text("连接 BLE 设备后，所有收发原始十六进制帧、ASCII 预览、脚本解码字段与 PC WebSocket 透传数据都会实时显示在此处。")
+                        description: Text(L10n.bi("连接 BLE 设备后，所有收发原始十六进制帧、ASCII 预览、脚本解码字段与 PC WebSocket 透传数据都会实时显示在此处。", "Connect a BLE device or simulator to inspect live HEX/ASCII frames, Lua/JS decoded telemetry, and PC WebSocket bridge traffic."))
                     )
                     .frame(maxHeight: .infinity)
                 } else {
@@ -55,7 +55,7 @@ public struct DataMonitorView: View {
             .background(ForgeTheme.surfaceBackground)
             .navigationTitle(L10n.t("monitor.title"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "搜索 HEX / ASCII / 别名 / 解码值")
+            .searchable(text: $searchText, prompt: L10n.bi("搜索 HEX / ASCII / 别名 / 解码值", "Search HEX, ASCII, alias, decoded"))
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
@@ -95,9 +95,9 @@ public struct DataMonitorView: View {
                 .frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text("PC 双向 WebSocket 透传网关")
+                    Text(L10n.bi("PC 双向 WebSocket 透传网关", "Bidirectional WebSocket BLE Bridge"))
                         .font(.caption.weight(.semibold))
-                    Text("在线: \(coordinator.wsClientCount)")
+                    Text(L10n.bi("在线: \(coordinator.wsClientCount)", "Clients: \(coordinator.wsClientCount)"))
                         .font(.caption2.monospacedDigit().weight(.bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -158,7 +158,7 @@ public struct DataMonitorView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
 
-                Button("发") {
+                Button(L10n.bi("发", "Send")) {
                     sendQuickPayload()
                 }
                 .buttonStyle(.borderedProminent)
@@ -175,11 +175,11 @@ public struct DataMonitorView: View {
 
     private var filterBar: some View {
         HStack {
-            Picker("方向", selection: $directionFilter) {
-                Text("全部 (\(coordinator.packetRecords.count))").tag("ALL")
+            Picker("Filter", selection: $directionFilter) {
+                Text("\(L10n.bi("全部", "All")) (\(coordinator.packetRecords.count))").tag("ALL")
                 Text("RX").tag("RX")
                 Text("TX").tag("TX")
-                Text("WS 透传").tag("WS")
+                Text(L10n.bi("WS 透传", "WS Bridge")).tag("WS")
             }
             .pickerStyle(.segmented)
         }
@@ -231,7 +231,7 @@ public struct DataMonitorView: View {
             }
 
             if let summary = rec.decodedSummary, !summary.isEmpty {
-                Text("解码: \(summary)")
+                Text("\(L10n.bi("解码", "Decoded")): \(summary)")
                     .font(.caption2.monospaced().weight(.medium))
                     .foregroundStyle(ForgeTheme.luaBadge)
                     .lineLimit(2)

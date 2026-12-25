@@ -76,13 +76,13 @@ public enum TwinDeckProductID: String, CaseIterable, Identifiable, Sendable {
     public var badgeText: String? {
         if isChineseLocale {
             switch self {
-            case .proYearly: return "最推荐 · 省 44%"
+            case .proYearly: return "省 44%"
             case .proLifetime: return "一次买断"
             case .proMonthly: return nil
             }
         }
         switch self {
-        case .proYearly: return "Best Value · Save 44%"
+        case .proYearly: return "Save 44%"
         case .proLifetime: return "One-Time"
         case .proMonthly: return nil
         }

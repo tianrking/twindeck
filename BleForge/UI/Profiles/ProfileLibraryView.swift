@@ -23,8 +23,15 @@ public struct ProfileLibraryView: View {
     @State private var searchText: String = ""
     @State private var selectedCategory: String = "全部"
 
-    public init(coordinator: AppCoordinator, onOpenWorkbench: @escaping () -> Void = {}) {
+    public init(
+        coordinator: AppCoordinator,
+        initialSegment: LibrarySegment = .installed,
+        initialHubProvider: HubSearchProvider = .featured,
+        onOpenWorkbench: @escaping () -> Void = {}
+    ) {
         self.coordinator = coordinator
+        self._segment = State(initialValue: initialSegment)
+        self._hubProvider = State(initialValue: initialHubProvider)
         self.onOpenWorkbench = onOpenWorkbench
     }
 
@@ -82,15 +89,15 @@ public struct ProfileLibraryView: View {
 
     private var searchPrompt: String {
         if segment == .installed {
-            return "搜索已安装模型 / Franka / G1 / PX4 / 自定义"
+            return L10n.bi("搜索已安装模型 / Franka / G1 / PX4 / 自定义", "Search installed models, Franka, G1, PX4...")
         }
         if hubProvider == .huggingFace {
-            return "搜 HuggingFace 社区 (nvidia / lerobot / GR00T / so101)"
+            return L10n.bi("搜 HuggingFace 社区 (nvidia / lerobot / GR00T / so101)", "Search HuggingFace (nvidia / lerobot / GR00T / so101)")
         }
         if hubProvider == .github {
-            return "搜 GitHub 开源 URDF 仓库 (unitree / kuka / arm / spider)"
+            return L10n.bi("搜 GitHub 开源 URDF 仓库 (unitree / kuka / arm / spider)", "Search GitHub URDF repos (unitree / kuka / arm)")
         }
-        return "搜索 120+ NVIDIA / URDF / 社区开源机器人"
+        return L10n.bi("搜索 120+ NVIDIA / URDF / 社区开源机器人", "Search 120+ NVIDIA / URDF / community robots")
     }
 
     public var body: some View {
@@ -98,9 +105,9 @@ public struct ProfileLibraryView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     // Unified top 2-mode switcher: Installed Offline Models vs Online Discover & Download
-                    Picker("模式", selection: $segment) {
-                        Text("已安装 (\(coordinator.profiles.count))").tag(LibrarySegment.installed)
-                        Text("在线扩展 (120+)").tag(LibrarySegment.discover)
+                    Picker("Mode", selection: $segment) {
+                        Text(L10n.bi("已安装 (\(coordinator.profiles.count))", "Installed (\(coordinator.profiles.count))")).tag(LibrarySegment.installed)
+                        Text(L10n.bi("在线扩展 (120+)", "Online Hub (120+)")).tag(LibrarySegment.discover)
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
@@ -207,11 +214,11 @@ public struct ProfileLibraryView: View {
                     .foregroundStyle(ForgeTheme.accent)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("离线就绪 \(coordinator.profiles.count) 套 · 社区已下 \(downloadedCount) 款")
+                Text(L10n.bi("离线就绪 \(coordinator.profiles.count) 套 · 社区已下 \(downloadedCount) 款", "\(coordinator.profiles.count) Ready Offline · \(downloadedCount) Downloaded"))
                     .font(.caption.weight(.bold))
                 Text(downloadedCount > 0
-                     ? "离线网格缓存 \(totalBytes >= 1024*1024 ? String(format: "%.1f MB", Double(totalBytes)/(1024*1024)) : "\(max(1, totalBytes/1024)) KB") · 可随时离线 3D 操控"
-                     : "点击右侧探索 NVIDIA Isaac / 百款 URDF / HuggingFace 离线下载")
+                     ? L10n.bi("离线网格缓存 \(totalBytes >= 1024*1024 ? String(format: "%.1f MB", Double(totalBytes)/(1024*1024)) : "\(max(1, totalBytes/1024)) KB") · 可随时离线 3D 操控", "Offline mesh cache \(totalBytes >= 1024*1024 ? String(format: "%.1f MB", Double(totalBytes)/(1024*1024)) : "\(max(1, totalBytes/1024)) KB") · Ready for 3D control")
+                     : L10n.bi("点击右侧探索 NVIDIA Isaac / 百款 URDF / HuggingFace 离线下载", "Browse 120+ NVIDIA Isaac, URDF & HuggingFace robots"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -223,7 +230,7 @@ public struct ProfileLibraryView: View {
                 }
                 ForgeHaptics.light()
             } label: {
-                Text("下载更多")
+                Text(L10n.bi("下载更多", "Explore"))
                     .font(.caption2.weight(.bold))
             }
             .buttonStyle(.borderedProminent)
@@ -322,10 +329,13 @@ public struct ProfileLibraryView: View {
 
     private func shortCategoryTitle(_ cat: String) -> String {
         switch cat {
-        case "动态 URDF / 自定义结构": return "动态 URDF"
-        case "NVIDIA 开源机器人": return "NVIDIA 机器人"
-        case "PX4 经典载具": return "PX4 载具"
-        case "自定义 / 热加载": return "自定义"
+        case "全部": return L10n.bi("全部", "All")
+        case "社区下载": return L10n.bi("社区下载", "Downloaded")
+        case "动态 URDF / 自定义结构": return L10n.bi("动态 URDF", "Dynamic URDF")
+        case "NVIDIA 开源机器人": return L10n.bi("NVIDIA 机器人", "NVIDIA Robots")
+        case "PX4 经典载具": return L10n.bi("PX4 载具", "PX4 Vehicles")
+        case "自定义 / 热加载": return L10n.bi("自定义", "Custom")
+        case "基础与通用": return L10n.bi("基础与通用", "Generic")
         default: return cat
         }
     }
@@ -448,14 +458,14 @@ public struct ProfileLibraryView: View {
                         _ = coordinator.applyHotReload(pkg, silentBanner: false, persist: false)
                         onOpenWorkbench()
                     } label: {
-                        Label(isActive ? "进入工作台" : "加载控制", systemImage: "play.fill")
+                        Label(isActive ? L10n.bi("进入工作台", "Open") : L10n.bi("加载控制", "Load 3D"), systemImage: "play.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(isActive ? ForgeTheme.success : accent)
                     .controlSize(.small)
 
-                    Button("编辑") {
+                    Button(L10n.bi("编辑", "Edit")) {
                         editingPackage = pkg
                     }
                     .buttonStyle(.bordered)

@@ -3,10 +3,17 @@ import Foundation
 import SwiftUI
 
 public enum TransportMode: String, CaseIterable, Identifiable {
-    case coreBluetooth = "真实蓝牙 (BLE)"
-    case mock = "虚拟硬件仿真"
+    case coreBluetooth = "CoreBluetooth"
+    case mock = "Simulator"
 
     public var id: String { rawValue }
+
+    public var localizedName: String {
+        switch self {
+        case .coreBluetooth: return L10n.bi("真实蓝牙 (BLE)", "Real BLE")
+        case .mock: return L10n.bi("虚拟硬件仿真", "Hardware Sim")
+        }
+    }
 }
 
 @MainActor
@@ -57,11 +64,11 @@ public final class AppCoordinator: ObservableObject {
 
     @Published public var relayConfig: RelayConfig = RelayConfig()
     @Published public var relayConnected: Bool = false
-    @Published public var relayStatusText: String = "未连接"
+    @Published public var relayStatusText: String = L10n.bi("未连接", "Standby")
 
     @Published public var mqttConfig: MQTTConfig = MQTTConfig()
     @Published public var mqttConnected: Bool = false
-    @Published public var mqttStatusText: String = "未连接"
+    @Published public var mqttStatusText: String = L10n.bi("未连接", "Standby")
 
     // Channel 2: Hardware BLE Self-Describing State
     @Published public var selfDescribingProgress: SelfDescribingProgress = .idle

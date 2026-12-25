@@ -168,7 +168,7 @@ public struct RobotModelHubContentView: View {
                         HStack(spacing: 5) {
                             Image(systemName: iconForProvider(p))
                                 .font(.caption2)
-                            Text(p.rawValue)
+                            Text(p.localizedTitle)
                                 .font(.caption.weight(.semibold))
                             if p == .robotDescriptions {
                                 Text("\(hub.robotDescriptionsEntries.count)")
@@ -209,12 +209,27 @@ public struct RobotModelHubContentView: View {
         }
     }
 
+    private func localizedCategoryTitle(_ cat: String) -> String {
+        switch cat {
+        case "全部": return L10n.bi("全部", "All")
+        case "机械臂", "工业与协作机械臂": return L10n.bi(cat, "Arms")
+        case "人形机器人", "人形 / 移动操作": return L10n.bi(cat, "Humanoids")
+        case "四足 / 轮足", "四足 / 足式": return L10n.bi(cat, "Quadrupeds")
+        case "灵巧手 / 夹爪": return L10n.bi(cat, "Hands")
+        case "移动底盘 / 载具", "载具 / 无人机 / 底盘": return L10n.bi(cat, "Vehicles & Drones")
+        default: return cat
+        }
+    }
+
     private var nvidiaIsaacNoticeBanner: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "cpu.fill")
                 .foregroundStyle(Color(hex: "#76B900"))
                 .padding(.top, 2)
-            Text("NVIDIA Isaac Sim 原包多为 OpenUSD (.usd)，此处已将 Isaac Lab / PhysicalAI 全部标杆机器人映射为官方开源 URDF + STL/OBJ，点下载即可离线 3D 控制。")
+            Text(L10n.bi(
+                "NVIDIA Isaac Sim 原包多为 OpenUSD (.usd)，此处已将 Isaac Lab / PhysicalAI 全部标杆机器人映射为官方开源 URDF + STL/OBJ，点下载即可离线 3D 控制。",
+                "Maps NVIDIA Isaac Lab & PhysicalAI flagship robots to verified open-source URDF + STL/OBJ meshes for 1-tap offline 3D control."
+            ))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -234,7 +249,7 @@ public struct RobotModelHubContentView: View {
                         selectedCategory = cat
                         ForgeHaptics.light()
                     } label: {
-                        Text(cat)
+                        Text(localizedCategoryTitle(cat))
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -333,7 +348,7 @@ public struct RobotModelHubContentView: View {
                                 .foregroundStyle(tint)
                             Text("·")
                                 .foregroundStyle(.secondary)
-                            Text(entry.dofHint)
+                            Text(entry.localizedDOFHint)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             if let cnt = entry.starsOrDownloads, cnt > 0 {
@@ -346,7 +361,7 @@ public struct RobotModelHubContentView: View {
                     Spacer()
                 }
 
-                Text(entry.summary)
+                Text(entry.localizedSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
@@ -425,7 +440,7 @@ public struct RobotModelHubContentView: View {
                             .foregroundStyle(tint)
                             .clipShape(Capsule())
 
-                        Text(String(format: "约 %.1f MB", entry.estimatedSizeMB))
+                        Text(String(format: L10n.bi("约 %.1f MB", "~%.1f MB"), entry.estimatedSizeMB))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
 
@@ -445,7 +460,7 @@ public struct RobotModelHubContentView: View {
                         Button {
                             Task { await hub.downloadAndInstall(entry, coordinator: coordinator) }
                         } label: {
-                            Label("下载模型", systemImage: "arrow.down.circle.fill")
+                            Label(L10n.bi("下载模型", "Download"), systemImage: "arrow.down.circle.fill")
                                 .font(.caption.weight(.bold))
                         }
                         .buttonStyle(.borderedProminent)

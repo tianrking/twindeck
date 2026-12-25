@@ -109,7 +109,7 @@ public final class MockBLETransport: BLETransport {
         [
             BLEDeviceSummary(
                 id: Self.mockPX4ID,
-                name: "BF-PX4-MAVLink (虚拟PX4飞控)",
+                name: L10n.bi("TD-PX4-MAVLink (虚拟PX4飞控)", "TD-PX4-MAVLink (Sim FC)"),
                 rssi: -38,
                 advertisedServices: [BleForgeUUIDs.mavlinkService, BleForgeUUIDs.selfDescribingService],
                 supportsSelfDescribing: true,
@@ -117,7 +117,7 @@ public final class MockBLETransport: BLETransport {
             ),
             BLEDeviceSummary(
                 id: Self.mockArmID,
-                name: "BF-Arm6DOF-M1 (虚拟6轴机械臂)",
+                name: L10n.bi("TD-Arm6DOF-M1 (虚拟机械臂)", "TD-Arm6DOF-M1 (Sim Arm)"),
                 rssi: -41,
                 advertisedServices: [BleForgeUUIDs.armService, BleForgeUUIDs.selfDescribingService],
                 supportsSelfDescribing: true,
@@ -125,7 +125,7 @@ public final class MockBLETransport: BLETransport {
             ),
             BLEDeviceSummary(
                 id: Self.mockRobotID,
-                name: "BF-Robot-X1 (虚拟机器人/人形/四足)",
+                name: L10n.bi("TD-Robot-X1 (虚拟机器人)", "TD-Robot-X1 (Self-Describing)"),
                 rssi: -42,
                 advertisedServices: [BleForgeUUIDs.robotService, BleForgeUUIDs.selfDescribingService],
                 supportsSelfDescribing: true,
@@ -133,7 +133,7 @@ public final class MockBLETransport: BLETransport {
             ),
             BLEDeviceSummary(
                 id: Self.mockSensorID,
-                name: "BF-EnvSensor-S2 (虚拟传感器)",
+                name: L10n.bi("TD-EnvSensor-S2 (虚拟传感器)", "TD-EnvSensor-S2 (Sim Sensor)"),
                 rssi: -54,
                 advertisedServices: [BleForgeUUIDs.sensorService, BleForgeUUIDs.selfDescribingService],
                 supportsSelfDescribing: true,
@@ -147,7 +147,7 @@ public final class MockBLETransport: BLETransport {
             self.isScanning = true
             let devices = self.allMockDevices()
             DispatchQueue.main.async {
-                self.onBluetoothStateChanged?("虚拟硬件仿真模式已启用")
+                self.onBluetoothStateChanged?(L10n.bi("虚拟硬件仿真模式已启用", "Hardware Simulator Ready"))
                 self.onDevicesUpdated?(devices)
                 self.onLog?(.system, "MOCK", "已发现 \(devices.count) 台内置虚拟 BLE 硬件（均支持通道 2 自描述）", nil)
             }

@@ -183,7 +183,7 @@ public struct Interactive3DViewportView: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
-                Text(coordinator.connectionState.isConnected ? "实物同步" : "3D 仿真")
+                Text(coordinator.connectionState.isConnected ? L10n.bi("实物同步", "LIVE BLE") : L10n.bi("3D 仿真", "3D SIM"))
                     .font(.caption2.weight(.bold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -244,7 +244,7 @@ public struct Interactive3DViewportView: View {
                     .lineLimit(1)
                 Spacer()
                 if coordinator.connectionState.isConnected, let fb = hwFeedback {
-                    Text(String(format: "实物 " + valFmt, fb, unit))
+                    Text(String(format: L10n.bi("实物 ", "ACT ") + valFmt, fb, unit))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -301,7 +301,7 @@ public struct Interactive3DViewportView: View {
                     stepButton("-10", delta: -10, spec: spec, disabled: isLocked)
                     stepButton("-1", delta: -1, spec: spec, disabled: isLocked)
                 }
-                Button("归零") {
+                Button(L10n.bi("归零", "Zero")) {
                     guard !isLocked else { return }
                     ForgeHaptics.light()
                     applyJointUpdate(spec: spec, newDisplayAngle: spec.defaultValue ?? 0, forceSend: true)
@@ -370,11 +370,11 @@ public struct Interactive3DViewportView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("载具 3D 实时仿真操控（拖动 3D 或下方滑块即时生效）", systemImage: modelType.symbolName)
+                Label(L10n.t("scene3d.vehicle_sim_title"), systemImage: modelType.symbolName)
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(ForgeTheme.accent)
                 Spacer()
-                Button("回平") {
+                Button(L10n.t("scene3d.reset_level")) {
                     ForgeHaptics.light()
                     coordinator.setVehicleAttitudeLive(pitchDeg: 0, rollDeg: 0, yawDeg: 0, altitudeM: 0, groundspeed: 0, sendRC: true)
                 }
@@ -385,7 +385,7 @@ public struct Interactive3DViewportView: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(format: "俯仰 Pitch %+.0f°", pitch))
+                    Text(String(format: L10n.bi("俯仰 Pitch %+.0f°", "Pitch %+.0f°"), pitch))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Slider(
@@ -399,7 +399,7 @@ public struct Interactive3DViewportView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(format: "横滚 Roll %+.0f°", roll))
+                    Text(String(format: L10n.bi("横滚 Roll %+.0f°", "Roll %+.0f°"), roll))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Slider(
@@ -415,7 +415,7 @@ public struct Interactive3DViewportView: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(format: "航向 Yaw %.0f°", yaw))
+                    Text(String(format: L10n.bi("航向 Yaw %.0f°", "Yaw %.0f°"), yaw))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Slider(
@@ -430,7 +430,7 @@ public struct Interactive3DViewportView: View {
 
                 if !isSurface {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: isUUV ? "潜深 %.1fm" : "高度 %.1fm", alt))
+                        Text(String(format: isUUV ? L10n.bi("潜深 %.1fm", "Depth %.1fm") : L10n.bi("高度 %.1fm", "Alt %.1fm"), alt))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                         Slider(
@@ -445,7 +445,7 @@ public struct Interactive3DViewportView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         let spd = coordinator.telemetryValues["groundspeed"]?.doubleValue ?? 0
-                        Text(String(format: "航速 %.1f m/s", spd))
+                        Text(String(format: L10n.bi("航速 %.1f m/s", "Speed %.1f m/s"), spd))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                         Slider(
@@ -462,16 +462,16 @@ public struct Interactive3DViewportView: View {
 
             if modelType == .vtol {
                 HStack(spacing: 8) {
-                    Text("VTOL 倾转吊舱:")
+                    Text(L10n.bi("VTOL 倾转吊舱:", "VTOL Tilt Pods:"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Button("MC 悬停 (0°)") {
+                    Button(L10n.bi("MC 悬停 (0°)", "MC Hover (0°)")) {
                         ForgeHaptics.medium()
                         coordinator.setVehicleAttitudeLive(vtolState: "MC")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
-                    Button("FW 巡航 (90°)") {
+                    Button(L10n.bi("FW 巡航 (90°)", "FW Cruise (90°)")) {
                         ForgeHaptics.medium()
                         coordinator.setVehicleAttitudeLive(vtolState: "FW")
                     }
@@ -493,7 +493,7 @@ public struct Interactive3DViewportView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("末端正/逆运动学 (Cartesian IK)", systemImage: "move.3d")
+                Label(L10n.bi("末端正/逆运动学 (Cartesian IK)", "End-Effector Cartesian IK"), systemImage: "move.3d")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(ForgeTheme.accent)
                 Spacer()
@@ -719,25 +719,29 @@ public struct Interactive3DViewportView: View {
     private var hudHintText: String {
         switch interactionMode {
         case .orbit:
-            return isVehicleModel ? "官方 STL 3D 模型 · 切「操控载具」可直接拖动仿真" : "点击 3D 任意关节即弹出精密调控面板"
+            return isVehicleModel
+                ? L10n.bi("官方 STL 3D 模型 · 切「操控载具」可直接拖动仿真", "Official STL · Switch to Drive/Fly to drag live")
+                : L10n.bi("点击 3D 任意关节即弹出精密调控面板", "Tap any 3D joint for precision teach-pendant")
         case .dragJoint:
             if let sel = selectedJointID {
                 let locked = lockedJointIDs.contains(sel)
                 let val = mergedJointAngles()[sel] ?? 0
-                return locked ? "🔒 \(sel.uppercased()) 已锁定" : "拖动调节 \(sel.uppercased()): \(String(format: "%.1f°", val))"
+                return locked
+                    ? L10n.bi("🔒 \(sel.uppercased()) 已锁定", "🔒 \(sel.uppercased()) Locked")
+                    : L10n.bi("拖动调节 \(sel.uppercased()): \(String(format: "%.1f°", val))", "Drag \(sel.uppercased()): \(String(format: "%.1f°", val))")
             }
-            return "点选 3D 关节开始直接拖拽"
+            return L10n.bi("点选 3D 关节开始直接拖拽", "Tap a 3D joint to drag")
         case .dragIK:
             return lockedJointIDs.isEmpty
-                ? "拖动 3D 画面驱动末端逆运动学 (IK)"
-                : "IK 拖拽中 · 已固定 \(lockedJointIDs.count) 个 🔒 关节"
+                ? L10n.bi("拖动 3D 画面驱动末端逆运动学 (IK)", "Drag 3D viewport to solve End-Effector IK")
+                : L10n.bi("IK 拖拽中 · 已固定 \(lockedJointIDs.count) 个 🔒 关节", "Constrained IK · \(lockedJointIDs.count) 🔒 locked")
         case .dragVehicle:
             let p = coordinator.telemetryValues["pitch"]?.doubleValue ?? 0
             let r = coordinator.telemetryValues["roll"]?.doubleValue ?? 0
             let y = coordinator.telemetryValues["yaw"]?.doubleValue ?? 0
             return (modelType == .rover || modelType == .usv)
-                ? String(format: "拖动 3D 转向/推进 · HDG %.0f°", y)
-                : String(format: "拖动 3D 控姿 · P %+.0f° R %+.0f°", p, r)
+                ? String(format: L10n.bi("拖动 3D 转向/推进 · HDG %.0f°", "Drag to Steer/Drive · HDG %.0f°"), y)
+                : String(format: L10n.bi("拖动 3D 控姿 · P %+.0f° R %+.0f°", "Drag Attitude · P %+.0f° R %+.0f°"), p, r)
         }
     }
 
@@ -746,12 +750,12 @@ public struct Interactive3DViewportView: View {
     private var jointLockBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("全部关节（点选调参 · 点 🔒 锁定不受 IK 带动）")
+                Text(L10n.bi("全部关节（点选调参 · 点 🔒 锁定不受 IK 带动）", "Joints (Tap to select · 🔒 Lock from IK)"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !lockedJointIDs.isEmpty {
-                    Button("全部解锁") {
+                    Button(L10n.bi("全部解锁", "Unlock All")) {
                         lockedJointIDs.removeAll()
                         ForgeHaptics.light()
                     }

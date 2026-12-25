@@ -110,8 +110,18 @@ public final class LocalizationManager: ObservableObject {
 }
 
 public enum L10n {
+    public static var isChinese: Bool {
+        LocalizationManager.shared.resolvedLanguageCode.hasPrefix("zh")
+    }
+
     public static func t(_ key: String, _ fallback: String? = nil) -> String {
         LocalizationManager.shared.string(key, default: fallback)
+    }
+
+    /// Clean bilingual helper for rich descriptive labels & dynamic badges:
+    /// returns Chinese in zh-Hans/zh-Hant and polished English in all international locales.
+    public static func bi(_ zh: String, _ en: String) -> String {
+        isChinese ? zh : en
     }
 
     public static func fmt(_ key: String, _ args: CVarArg...) -> String {

@@ -14,14 +14,14 @@ public enum ProfileSource: String, Codable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .builtin: return "内置模板"
-        case .lan: return "局域网热重载"
-        case .relay: return "中继服务器"
+        case .builtin: return L10n.bi("内置模板", "Built-in")
+        case .lan: return L10n.bi("局域网热重载", "LAN Hot-Reload")
+        case .relay: return L10n.bi("中继服务器", "Relay")
         case .mqtt: return "MQTT"
-        case .bleSelfDescribing: return "硬件 BLE 自描述"
-        case .file: return "文件 / AirDrop"
+        case .bleSelfDescribing: return L10n.bi("硬件 BLE 自描述", "BLE Self-Describing")
+        case .file: return L10n.bi("文件 / 离线缓存", "File / Offline")
         case .icloud: return "iCloud Drive"
-        case .editor: return "内置编辑器"
+        case .editor: return L10n.bi("内置编辑器", "In-App Editor")
         }
     }
 }

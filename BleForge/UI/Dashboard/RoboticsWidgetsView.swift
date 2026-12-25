@@ -230,12 +230,12 @@ public struct AttitudeHorizonWidget: View {
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 2))
 
                     VStack(alignment: .leading, spacing: 10) {
-                        attitudeMetric(label: "PITCH 俯仰", value: String(format: "%+.1f°", pitch), tint: ForgeTheme.accent)
-                        attitudeMetric(label: "ROLL 横滚", value: String(format: "%+.1f°", roll), tint: ForgeTheme.warning)
+                        attitudeMetric(label: L10n.bi("PITCH 俯仰", "PITCH"), value: String(format: "%+.1f°", pitch), tint: ForgeTheme.accent)
+                        attitudeMetric(label: L10n.bi("ROLL 横滚", "ROLL"), value: String(format: "%+.1f°", roll), tint: ForgeTheme.warning)
                         if let alt {
-                            attitudeMetric(label: "ALT 相对高度", value: String(format: "%.1f m", alt), tint: ForgeTheme.success)
+                            attitudeMetric(label: L10n.bi("ALT 相对高度", "ALTITUDE"), value: String(format: "%.1f m", alt), tint: ForgeTheme.success)
                         } else {
-                            attitudeMetric(label: "YAW 偏航", value: String(format: "%+.1f°", yaw), tint: ForgeTheme.luaBadge)
+                            attitudeMetric(label: L10n.bi("YAW 偏航", "HEADING"), value: String(format: "%+.1f°", yaw), tint: ForgeTheme.luaBadge)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,12 +273,12 @@ public struct JointGroupWidget: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(widget.title)
                             .font(.subheadline.weight(.semibold))
-                        Text("\(joints.count) 关节协同控制 · 实线目标 / 胶囊反馈")
+                        Text(L10n.bi("\(joints.count) 关节协同控制 · 实线目标 / 胶囊反馈", "\(joints.count) Coordinated Joints · Live Target & Feedback"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("一键归零") {
+                    Button(L10n.bi("一键归零", "Zero All")) {
                         ForgeHaptics.medium()
                         for j in joints {
                             let def = j.defaultValue ?? 0
