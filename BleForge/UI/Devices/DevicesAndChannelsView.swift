@@ -7,19 +7,50 @@ public struct DevicesAndChannelsView: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section("通道 1：PC 热重载 / 中继 / MQTT") {
+                Section("通道 1：PC 热重载 / WS 双向网关 / 中继 / MQTT") {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Label("局域网 HTTP + Bonjour", systemImage: "bolt.horizontal.circle.fill")
+                            Label("局域网 HTTP 热重载 (Bonjour)", systemImage: "bolt.horizontal.circle.fill")
                                 .font(.subheadline.weight(.semibold))
                             Text(coordinator.lanURLText)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Circle()
-                            .fill(coordinator.lanRunning ? ForgeTheme.success : Color.secondary.opacity(0.4))
-                            .frame(width: 9, height: 9)
+                        Button("复制") {
+                            UIPasteboard.general.string = coordinator.lanURLText
+                            ForgeHaptics.light()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Label("双向 WebSocket BLE 透传网关", systemImage: "arrow.left.arrow.right.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("在线 \(coordinator.wsClientCount)")
+                                    .font(.caption2.monospacedDigit().weight(.bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background((coordinator.wsClientCount > 0 ? ForgeTheme.success : Color.secondary).opacity(0.18))
+                                    .foregroundStyle(coordinator.wsClientCount > 0 ? ForgeTheme.success : .secondary)
+                                    .clipShape(Capsule())
+                            }
+                            Text(coordinator.wsURLText)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                        Button("复制") {
+                            UIPasteboard.general.string = coordinator.wsURLText
+                            ForgeHaptics.light()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
 
                     HStack {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 public enum ForgeTheme {
     public static let accent = Color(hex: "#0EA5E9")
@@ -9,6 +10,36 @@ public enum ForgeTheme {
     public static let jsBadge = Color(hex: "#EAB308")
     public static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
     public static let surfaceBackground = Color(uiColor: .systemGroupedBackground)
+
+    public static let heroGradientOnline = LinearGradient(
+        colors: [Color(hex: "#0EA5E9").opacity(0.18), Color(hex: "#10B981").opacity(0.10)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    public static let heroGradientIdle = LinearGradient(
+        colors: [Color(hex: "#0EA5E9").opacity(0.08), Color.primary.opacity(0.02)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+}
+
+public enum ForgeHaptics {
+    public static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    public static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    public static func heavy() {
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+    }
+
+    public static func notify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        UINotificationFeedbackGenerator().notificationOccurred(type)
+    }
 }
 
 public extension Color {
@@ -41,9 +72,9 @@ public struct ForgeCard<Content: View>: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ForgeTheme.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
     }

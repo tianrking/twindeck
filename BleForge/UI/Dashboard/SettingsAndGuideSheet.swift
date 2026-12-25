@@ -1,0 +1,95 @@
+import SwiftUI
+
+public struct SettingsAndGuideSheet: View {
+    @ObservedObject var coordinator: AppCoordinator
+    @Environment(\.dismiss) private var dismiss
+    @State private var copiedCommand: String?
+
+    public var body: some View {
+        NavigationStack {
+            List {
+                Section("闭环联调命令速查（点击一键复制）") {
+                    commandRow(
+                        title: "PC 保存即热重载配置到本机",
+                        cmd: "bleforge watch ./samples/robot-chassis-lua --target \(coordinator.lanURLText)"
+                    )
+                    commandRow(
+                        title: "PC 双向 WebSocket 透传桥接（发指令 + 收原始 BLE）",
+                        cmd: "bleforge bridge --target \(coordinator.wsURLText)"
+                    )
+                    commandRow(
+                        title: "生成硬件 BLE 自描述 C 头文件 (通道 2)",
+                        cmd: "bleforge firmware-header ./samples/robot-chassis-lua -o bleforge_profile.h"
+                    )
+                }
+
+                Section("无物理硬件快速体验（内置仿真）") {
+                    Text("无需外接开发板即可完整验证 Lua 5.4 / JS 编解码、多通道实时波形、硬件 BLE 自描述加载与 PC WebSocket 透传网关。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        coordinator.switchTransportMode(to: .mock)
+                        coordinator.connect(device: BLEDeviceSummary(
+                            id: MockBLETransport.mockRobotID,
+                            name: "BF-Robot-X1 (虚拟机器人)",
+                            rssi: -42,
+                            supportsSelfDescribing: true,
+                            isSimulated: true
+                        ))
+                        ForgeHaptics.notify(.success)
+                        dismiss()
+                    } label: {
+                        Label("一键连接虚拟机器人并开启实时遥测", systemImage: "cpu.fill")
+                    }
+                }
+
+                Section("本地沙盒与隐私说明 (App Store 合规)") {
+                    LabeledContent("定位", value: "本地 BLE 硬件开发者调试工具")
+                    LabeledContent("脚本沙盒", value: "Lua 5.4 / JS 仅限本地纯数据编解码")
+                    LabeledContent("网络边界", value: "仅连接用户主动配置的局域网/中继/MQTT")
+                    LabeledContent("隐私保护", value: "零数据上报、零账号强制登录")
+                    Text("BleForge 严格遵循本地开发者工具规范：不提供远程应用/脚本市场，Lua 沙盒已禁用 os/io/loadfile/dofile 并启用指令上限保护，所有 UI 均由声明式 JSON 驱动原生 SwiftUI 组件渲染。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("关于") {
+                    LabeledContent("应用名称", value: "BleForge")
+                    LabeledContent("Bundle ID", value: "eu.w0x7ce.bleforge")
+                    LabeledContent("版本", value: "1.0.0")
+                }
+            }
+            .navigationTitle("联调指南与合规")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func commandRow(title: String, cmd: String) -> some View {
+        Button {
+            UIPasteboard.general.string = cmd
+            copiedCommand = cmd
+            ForgeHaptics.light()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(copiedCommand == cmd ? "已复制" : "复制")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(copiedCommand == cmd ? ForgeTheme.success : ForgeTheme.accent)
+                }
+                Text(cmd)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+}

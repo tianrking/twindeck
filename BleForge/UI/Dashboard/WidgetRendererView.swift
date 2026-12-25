@@ -46,6 +46,11 @@ public struct WidgetRendererView: View {
 
     private var buttonCard: some View {
         Button {
+            if widget.style == .danger {
+                ForgeHaptics.heavy()
+            } else {
+                ForgeHaptics.medium()
+            }
             coordinator.triggerWidget(widget, value: .bool(true))
         } label: {
             HStack(spacing: 8) {
@@ -150,6 +155,7 @@ public struct WidgetRendererView: View {
                     HStack(spacing: 16) {
                         dpadButton(symbol: "chevron.left", dir: "left")
                         Button {
+                            ForgeHaptics.heavy()
                             coordinator.triggerWidget(widget, value: .string("stop"))
                         } label: {
                             Text("STOP")
@@ -171,6 +177,7 @@ public struct WidgetRendererView: View {
 
     private func dpadButton(symbol: String, dir: String) -> some View {
         Button {
+            ForgeHaptics.light()
             coordinator.triggerWidget(widget, value: .string(dir))
         } label: {
             Image(systemName: symbol)

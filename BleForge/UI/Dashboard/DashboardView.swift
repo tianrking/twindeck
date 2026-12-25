@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct DashboardView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @State private var showGuideSheet = false
 
     public var body: some View {
         NavigationStack {
@@ -27,7 +28,17 @@ public struct DashboardView: View {
             .background(ForgeTheme.surfaceBackground)
             .navigationTitle("工作台")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showGuideSheet) {
+                SettingsAndGuideSheet(coordinator: coordinator)
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showGuideSheet = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(coordinator.profiles) { pkg in
@@ -54,58 +65,83 @@ public struct DashboardView: View {
     }
 
     private var statusHeaderCard: some View {
-        ForgeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(coordinator.activePackage.manifest.name)
-                                .font(.headline)
-                                .lineLimit(1)
-                            runtimeBadge(coordinator.activePackage.manifest.runtime)
-                        }
-                        Text("rev \(coordinator.activePackage.revision) · \(coordinator.activePackage.source.displayName)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(coordinator.activePackage.manifest.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                        runtimeBadge(coordinator.activePackage.manifest.runtime)
                     }
-                    Spacer()
+                    Text("rev \(coordinator.activePackage.revision) · \(coordinator.activePackage.source.displayName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Divider()
-
-                HStack {
-                    Circle()
-                        .fill(coordinator.connectionState.isConnected ? ForgeTheme.success : ForgeTheme.warning)
-                        .frame(width: 9, height: 9)
-                    Text(connectionSummaryText)
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                    Spacer()
-                    if coordinator.connectionState.isConnected {
-                        Button("断开") {
-                            coordinator.disconnect()
-                        }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    } else if coordinator.transportMode == .mock {
-                        Button("快连虚拟机器人") {
-                            coordinator.connect(device: BLEDeviceSummary(
-                                id: MockBLETransport.mockRobotID,
-                                name: "BF-Robot-X1 (虚拟机器人)",
-                                rssi: -42,
-                                supportsSelfDescribing: true,
-                                isSimulated: true
-                            ))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.borderedProminent)
-                        .tint(ForgeTheme.accent)
-                        .controlSize(.mini)
+                Spacer()
+                if coordinator.lanRunning {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.horizontal.fill")
+                            .font(.caption2)
+                        Text("WS:\(coordinator.wsClientCount)")
+                            .font(.caption2.monospacedDigit().weight(.bold))
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background((coordinator.wsClientCount > 0 ? ForgeTheme.success : ForgeTheme.accent).opacity(0.16))
+                    .foregroundStyle(coordinator.wsClientCount > 0 ? ForgeTheme.success : ForgeTheme.accent)
+                    .clipShape(Capsule())
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Circle()
+                    .fill(coordinator.connectionState.isConnected ? ForgeTheme.success : ForgeTheme.warning)
+                    .frame(width: 9, height: 9)
+                Text(connectionSummaryText)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                Spacer()
+                if coordinator.connectionState.isConnected {
+                    Button("断开") {
+                        ForgeHaptics.light()
+                        coordinator.disconnect()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                } else {
+                    Button(coordinator.transportMode == .mock ? "快连虚拟机器人" : "体验虚拟机器人") {
+                        ForgeHaptics.medium()
+                        if coordinator.transportMode != .mock {
+                            coordinator.switchTransportMode(to: .mock)
+                        }
+                        coordinator.connect(device: BLEDeviceSummary(
+                            id: MockBLETransport.mockRobotID,
+                            name: "BF-Robot-X1 (虚拟机器人)",
+                            rssi: -42,
+                            supportsSelfDescribing: true,
+                            isSimulated: true
+                        ))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .tint(ForgeTheme.accent)
+                    .controlSize(.mini)
                 }
             }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(coordinator.connectionState.isConnected ? ForgeTheme.heroGradientOnline : ForgeTheme.heroGradientIdle)
+        .background(ForgeTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder((coordinator.connectionState.isConnected ? ForgeTheme.success : Color.primary).opacity(0.14), lineWidth: 1)
+        )
     }
 
     private var connectionSummaryText: String {

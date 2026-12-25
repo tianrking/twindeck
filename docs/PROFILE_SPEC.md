@@ -106,11 +106,19 @@ my-robot-panel/
 
 ## 4. 热加载三通道协议
 
-### 通道 1A：局域网实时热重载（Bonjour + HTTP）
+### 通道 1A：局域网实时热重载 + 双向 WebSocket BLE 透传网关（Bonjour + HTTP/WS）
 - Bonjour 服务类型：`_bleforge._tcp`
-- 端口默认：`8765`（若被占用自动顺延）
-- `GET /api/v1/health`：返回设备名、当前 Profile ID/Revision、BLE 连接状态
+- 端口默认：`8765`
+- `GET /api/v1/health`：返回设备名、当前 Profile ID/Revision、BLE 连接状态、当前在线 WS 客户端数
 - `POST /api/v1/reload`：Body 为 `.blepkg`（JSON 或 GZIP JSON），返回 `{ "ok": true, "profileId": "...", "revision": "..." }` 或精准语法错误信息（不中断当前 BLE 连接）
+- `WS /api/v1/ws`：**PC ↔ iPhone 双向 BLE 透传接口**：
+  - **PC → iPhone 控制指令（JSON）**：
+    - `{"type":"ble_write","id":"1","alias":"tx","hex":"AA 01 01 51 E0"}`（支持 `hex`/`base64`/`utf8` 及 `alias` 或 `service`+`characteristic`）
+    - `{"type":"action","id":"2","action":"set_speed","value":80}`（调用手机当前 Lua/JS 脚本 `encode()` 发出 BLE 帧）
+    - `{"type":"ble_read","alias":"rx"}` / `{"type":"ble_notify","alias":"rx","enabled":true}`
+    - `{"type":"scan"}` / `{"type":"connect","deviceId":"..."}` / `{"type":"disconnect"}` / `{"type":"status"}` / `{"type":"reload","packageBase64":"..."}`
+  - **iPhone → PC 实时推送事件（JSON）**：
+    - `ble_rx`（含 `service`, `characteristic`, `alias`, `hex`, `utf8`, `base64`, `length`, `decoded`）、`ble_tx`、`ble_state`、`devices`、`profile_reloaded`、`ack`、`welcome`
 
 ### 通道 1B：Relay 中继服务器（跨网段/公网）
 - `POST /api/v1/rooms/{room}/package`：PC 推送 `.blepkg` 到指定房间

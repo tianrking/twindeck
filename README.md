@@ -47,10 +47,19 @@ go build -o bleforge .
 
 ### 3. 常用工作流命令
 
-- **通道 1A：局域网一键推送 / 保存即热重载**
+- **通道 1A：局域网自动发现 + 一键推送 / 保存即热重载**
   ```bash
-  ./tools/bleforge-cli/bleforge push ./samples/robot-chassis-lua --target http://<手机局域网IP>:8765
-  ./tools/bleforge-cli/bleforge watch ./samples/robot-chassis-lua --target http://<手机局域网IP>:8765
+  ./tools/bleforge-cli/bleforge discover
+  ./tools/bleforge-cli/bleforge push ./samples/robot-chassis-lua            # 省略 --target 时自动 Bonjour 发现
+  ./tools/bleforge-cli/bleforge watch ./samples/robot-chassis-lua --target http://<手机IP>:8765
+  ```
+- **双向 WebSocket BLE 透传网关（PC 直接借用 iPhone 收发真实 BLE 数据）**
+  ```bash
+  # 交互调试终端（输入 tx AA 01 01 / action set_speed 80 / read rx / reload ./panel）
+  ./tools/bleforge-cli/bleforge bridge --target ws://<手机IP>:8765/api/v1/ws
+
+  # 自动化测试 JSONL 管道模式（适合 Python / CI 自动化驱动 iPhone BLE）
+  ./tools/bleforge-cli/bleforge bridge --json --target ws://<手机IP>:8765/api/v1/ws
   ```
 - **通道 1B：启动中继服务器并跨网段推送**
   ```bash
