@@ -1,0 +1,21 @@
+# Xcode & Swift
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+.build/
+*.xcuserstate
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+
+# Go CLI
+tools/bleforge-cli/bleforge
+tools/bleforge-cli/dist/
+
+# Temp / artifacts
+*.blepkg.tmp
+*.log

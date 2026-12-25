@@ -1,0 +1,62 @@
+name: BleForge
+options:
+  bundleIdPrefix: eu.w0x7ce
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  BleForge:
+    type: application
+    platform: iOS
+    sources:
+      - path: BleForge
+        excludes:
+          - "**/*.md"
+      - path: ThirdParty/CLua
+        compilerFlags:
+          - "-DLUA_USE_POSIX"
+          - "-Wno-shorten-64-to-32"
+          - "-Wno-comma"
+          - "-Wno-documentation"
+    info:
+      path: BleForge/App/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.bleforge
+        PRODUCT_NAME: BleForge
+        SWIFT_OBJC_BRIDGING_HEADER: BleForge/App/BleForge-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/ThirdParty/CLua"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: BleForge/App/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+    scheme:
+      testTargets:
+        - BleForgeTests
+
+  BleForgeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BleForgeTests
+    dependencies:
+      - target: BleForge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.bleforge.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/BleForge.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BleForge"
+        BUNDLE_LOADER: "$(TEST_HOST)"
