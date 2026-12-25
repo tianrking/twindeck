@@ -1,18 +1,30 @@
 import SwiftUI
 
-public struct RobotModelHubView: View {
+public struct RobotModelHubContentView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var hub = RobotModelHub.shared
-    @ObservedObject private var l10n = LocalizationManager.shared
+    @Binding var searchText: String
+    @Binding var selectedProvider: HubSearchProvider
+    @Binding var showAddSourceSheet: Bool
     let onOpenWorkbench: () -> Void
 
-    @State private var selectedProvider: HubSearchProvider = .featured
     @State private var selectedCategory: String = "全部"
-    @State private var searchText: String = ""
-    @State private var showAddSourceSheet: Bool = false
 
-    public init(coordinator: AppCoordinator, onOpenWorkbench: @escaping () -> Void = {}) {
+    private let onlineProviders: [HubSearchProvider] = [
+        .featured, .nvidiaIsaac, .robotDescriptions, .huggingFace, .github, .custom
+    ]
+
+    public init(
+        coordinator: AppCoordinator,
+        searchText: Binding<String>,
+        selectedProvider: Binding<HubSearchProvider>,
+        showAddSourceSheet: Binding<Bool>,
+        onOpenWorkbench: @escaping () -> Void = {}
+    ) {
         self.coordinator = coordinator
+        self._searchText = searchText
+        self._selectedProvider = selectedProvider
+        self._showAddSourceSheet = showAddSourceSheet
         self.onOpenWorkbench = onOpenWorkbench
     }
 
@@ -64,168 +76,88 @@ public struct RobotModelHubView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    offlineCacheBanner
-                    providerPickerBar
+        VStack(spacing: 12) {
+            providerPickerBar
 
-                    if selectedProvider == .nvidiaIsaac {
-                        nvidiaIsaacNoticeBanner
-                        categoryFilterBar
-                    } else if selectedProvider == .featured || selectedProvider == .robotDescriptions {
-                        categoryFilterBar
-                    } else if selectedProvider == .huggingFace {
-                        quickOnlineSearchChips(
-                            title: "HuggingFace 社区直搜（自动容灾 huggingface.co ↔ hf-mirror.com）",
-                            chips: ["PhysicalAI-Robotics", "nvidia", "lerobot", "GR00T", "urdf", "so101", "unitree", "aloha"]
-                        ) { q in
-                            searchText = q
-                            Task { await hub.searchHuggingFace(query: q) }
-                        }
-                    } else if selectedProvider == .github {
-                        quickOnlineSearchChips(
-                            title: "GitHub 开源 URDF 仓库直搜（自动扫描 .urdf + .stl/.obj）",
-                            chips: ["humanoid", "quadruped", "robot arm", "hexapod", "dexterous hand", "piper", "px4"]
-                        ) { q in
-                            searchText = q
-                            Task { await hub.searchGitHubURDF(query: q) }
-                        }
-                    }
-
-                    if let err = hub.lastError {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(ForgeTheme.warning)
-                            Text(err)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .padding(10)
-                        .background(ForgeTheme.warning.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .padding(.horizontal, 16)
-                    }
-
-                    if hub.isSearchingOnline {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                            Text(selectedProvider == .huggingFace ? "正在实时检索 HuggingFace 社区…" : "正在实时检索 GitHub URDF 仓库…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 36)
-                    } else if displayedEntries.isEmpty {
-                        emptyStateView
-                    } else {
-                        LazyVStack(spacing: 12) {
-                            ForEach(displayedEntries) { entry in
-                                robotHubCard(entry)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
+            if selectedProvider == .nvidiaIsaac {
+                nvidiaIsaacNoticeBanner
+                categoryFilterBar
+            } else if selectedProvider == .featured || selectedProvider == .robotDescriptions {
+                categoryFilterBar
+            } else if selectedProvider == .huggingFace {
+                quickOnlineSearchChips(
+                    title: "HuggingFace 社区直搜（自动容灾 huggingface.co ↔ hf-mirror.com）",
+                    chips: ["PhysicalAI-Robotics", "nvidia", "lerobot", "GR00T", "urdf", "so101", "unitree", "aloha"]
+                ) { q in
+                    searchText = q
+                    Task { await hub.searchHuggingFace(query: q) }
                 }
-                .padding(.vertical, 10)
-            }
-            .background(ForgeTheme.surfaceBackground)
-            .navigationTitle(L10n.t("tab.hub"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $searchText,
-                prompt: selectedProvider == .huggingFace
-                    ? "搜 HuggingFace (如 nvidia / lerobot / so101 / urdf)"
-                    : (selectedProvider == .github ? "搜 GitHub URDF 仓库 (如 unitree / arm / spider)" : "搜索机器人名称 / 厂商 / 标签")
-            )
-            .onSubmit(of: .search) {
-                triggerOnlineSearchIfNeeded()
-            }
-            .onChange(of: selectedProvider) { _, newVal in
-                selectedCategory = "全部"
-                if newVal == .huggingFace && hub.huggingFaceResults.isEmpty {
-                    Task { await hub.searchHuggingFace(query: searchText.isEmpty ? "PhysicalAI-Robotics" : searchText) }
-                } else if newVal == .github && hub.githubResults.isEmpty {
-                    Task { await hub.searchGitHubURDF(query: searchText.isEmpty ? "robot" : searchText) }
+            } else if selectedProvider == .github {
+                quickOnlineSearchChips(
+                    title: "GitHub 开源 URDF 仓库直搜（自动扫描 .urdf + .stl/.obj）",
+                    chips: ["humanoid", "quadruped", "robot arm", "hexapod", "dexterous hand", "piper", "px4"]
+                ) { q in
+                    searchText = q
+                    Task { await hub.searchGitHubURDF(query: q) }
                 }
             }
-            .onAppear {
-                hub.syncOfflineStates(from: coordinator.profiles)
+
+            if let err = hub.lastError {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(ForgeTheme.warning)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(10)
+                .background(ForgeTheme.warning.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 16)
             }
-            .onChange(of: coordinator.profiles.count) { _, _ in
-                hub.syncOfflineStates(from: coordinator.profiles)
-            }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if selectedProvider == .huggingFace || selectedProvider == .github {
-                        Button {
-                            triggerOnlineSearchIfNeeded()
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                        }
-                    }
-                    Button {
-                        showAddSourceSheet = true
-                    } label: {
-                        Label("添加源", systemImage: "plus.circle.fill")
+
+            if hub.isSearchingOnline {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text(selectedProvider == .huggingFace ? "正在实时检索 HuggingFace 社区…" : "正在实时检索 GitHub URDF 仓库…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 36)
+            } else if displayedEntries.isEmpty {
+                emptyStateView
+            } else {
+                LazyVStack(spacing: 12) {
+                    ForEach(displayedEntries) { entry in
+                        robotHubCard(entry)
                     }
                 }
+                .padding(.horizontal, 16)
             }
-            .sheet(isPresented: $showAddSourceSheet) {
-                AddCustomHubSourceSheet(hub: hub)
+        }
+        .onChange(of: selectedProvider) { _, newVal in
+            selectedCategory = "全部"
+            if newVal == .huggingFace && hub.huggingFaceResults.isEmpty {
+                Task { await hub.searchHuggingFace(query: searchText.isEmpty ? "PhysicalAI-Robotics" : searchText) }
+            } else if newVal == .github && hub.githubResults.isEmpty {
+                Task { await hub.searchGitHubURDF(query: searchText.isEmpty ? "robot" : searchText) }
             }
+        }
+        .onAppear {
+            hub.syncOfflineStates(from: coordinator.profiles)
+        }
+        .onChange(of: coordinator.profiles.count) { _, _ in
+            hub.syncOfflineStates(from: coordinator.profiles)
         }
     }
 
-    // MARK: - Top Offline-Map-Style Cache Banner
-
-    private var offlineCacheBanner: some View {
-        let downloadedCount = hub.downloadedEntries().count
-        let totalBytes = hub.totalOfflineBytes()
-        return HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(ForgeTheme.accent.opacity(0.18))
-                    .frame(width: 40, height: 40)
-                Image(systemName: "arrow.down.circle.dotted")
-                    .font(.title3)
-                    .foregroundStyle(ForgeTheme.accent)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("离线机器人模型包管理")
-                    .font(.subheadline.weight(.bold))
-                Text(downloadedCount > 0
-                     ? "已离线下载 \(downloadedCount) 款社区模型 · 占用 \(formatBytes(totalBytes))"
-                     : "像下载离线地图一样：搜索 HuggingFace / GitHub 模型，下载后离线 3D 操控")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-            Button {
-                showAddSourceSheet = true
-            } label: {
-                Text("+ 自建源")
-                    .font(.caption2.weight(.bold))
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(ForgeTheme.accent)
-            .controlSize(.mini)
-        }
-        .padding(12)
-        .background(ForgeTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(ForgeTheme.accent.opacity(0.20), lineWidth: 1)
-        )
-        .padding(.horizontal, 16)
-    }
+    // MARK: - Provider & Category Bars
 
     private var providerPickerBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(HubSearchProvider.allCases) { p in
+                ForEach(onlineProviders) { p in
                     let active = selectedProvider == p
                     Button {
                         withAnimation(.easeInOut(duration: 0.16)) {

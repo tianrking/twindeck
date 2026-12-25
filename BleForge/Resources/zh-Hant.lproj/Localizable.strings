@@ -1,7 +1,7 @@
 "tab.dashboard" = "工作台";
 "tab.monitor" = "透傳抓包";
 "tab.devices" = "裝置與通道";
-"tab.library" = "設定庫";
+"tab.library" = "模型庫";
 "lang.system" = "跟隨系統";
 "lang.title" = "介面語言";
 "dashboard.switch_model" = "切換模型";
@@ -50,7 +50,7 @@
 "paywall.manage" = "管理訂閱";
 "paywall.legal" = "訂閱透過 Apple ID 扣款並自動續訂，可隨時在系統設定中取消。永久版為一次性買斷。";
 "paywall.unlocked_banner" = "你已擁有 TwinDeck Pro 全部進階功能！";
-"library.title" = "設定庫";
+"library.title" = "模型與設定庫";
 "library.import_urdf" = "匯入 URDF / 設定包";
 "library.custom_wizard" = "自訂藍牙精靈";
 "monitor.title" = "透傳抓包";

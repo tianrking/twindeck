@@ -1,7 +1,7 @@
 "tab.dashboard" = "工作台";
 "tab.monitor" = "透传抓包";
 "tab.devices" = "设备与通道";
-"tab.library" = "配置库";
+"tab.library" = "模型库";
 "lang.system" = "跟随系统";
 "lang.title" = "界面语言";
 "dashboard.switch_model" = "切换模型";
@@ -50,7 +50,7 @@
 "paywall.manage" = "管理订阅";
 "paywall.legal" = "订阅通过 Apple ID 扣款并自动续期，可随时在系统设置中取消。永久版为一次性买断，无续费。";
 "paywall.unlocked_banner" = "你已拥有 TwinDeck Pro 全部高级功能！";
-"library.title" = "配置库";
+"library.title" = "模型与配置库";
 "library.import_urdf" = "导入 URDF / 配置包";
 "library.custom_wizard" = "自定义蓝牙向导";
 "monitor.title" = "透传抓包";

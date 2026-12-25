@@ -13,12 +13,12 @@ public struct RootTabView: View {
                     Label(L10n.t("tab.dashboard"), systemImage: "gauge.with.dots.needle.67percent")
                 }
 
-            RobotModelHubView(coordinator: coordinator) {
+            ProfileLibraryView(coordinator: coordinator) {
                 selectedTab = 0
             }
             .tag(1)
             .tabItem {
-                Label(L10n.t("tab.hub"), systemImage: "globe.americas.fill")
+                Label(L10n.t("tab.library"), systemImage: "cube.transparent.fill")
             }
 
             DataMonitorView(coordinator: coordinator)
@@ -31,12 +31,6 @@ public struct RootTabView: View {
                 .tag(3)
                 .tabItem {
                     Label(L10n.t("tab.devices"), systemImage: "dot.radiowaves.left.and.right")
-                }
-
-            ProfileLibraryView(coordinator: coordinator)
-                .tag(4)
-                .tabItem {
-                    Label(L10n.t("tab.library"), systemImage: "shippingbox.fill")
                 }
         }
         .tint(ForgeTheme.accent)

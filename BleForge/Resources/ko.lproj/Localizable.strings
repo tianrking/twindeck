@@ -1,7 +1,7 @@
 "tab.dashboard" = "워크벤치";
 "tab.monitor" = "모니터";
 "tab.devices" = "장치/채널";
-"tab.library" = "라이브러리";
+"tab.library" = "모델 라이브러리";
 "lang.system" = "시스템 기본값";
 "lang.title" = "언어";
 "dashboard.switch_model" = "모델 전환";
@@ -50,7 +50,7 @@
 "paywall.manage" = "구독 관리";
 "paywall.legal" = "결제는 Apple ID로 청구되며 기간 종료 24시간 전까지 취소하지 않으면 자동 갱신됩니다. 평생 버전은 1회 결제입니다.";
 "paywall.unlocked_banner" = "TwinDeck Pro의 모든 기능이 잠금 해제되었습니다!";
-"library.title" = "프로필 라이브러리";
+"library.title" = "모델 및 허브";
 "library.import_urdf" = "URDF / 패키지 가져오기";
 "library.custom_wizard" = "커스텀 BLE 마법사";
 "monitor.title" = "BLE/WS 모니터";

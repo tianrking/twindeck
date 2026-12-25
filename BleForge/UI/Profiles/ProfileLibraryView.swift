@@ -3,17 +3,37 @@ import UniformTypeIdentifiers
 
 public struct ProfileLibraryView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var hub = RobotModelHub.shared
     @ObservedObject private var l10n = LocalizationManager.shared
+    let onOpenWorkbench: () -> Void
+
+    public enum LibrarySegment: String, CaseIterable, Identifiable {
+        case installed = "已安装"
+        case discover = "在线扩展"
+        public var id: String { rawValue }
+    }
+
+    @State private var segment: LibrarySegment = .installed
+    @State private var hubProvider: HubSearchProvider = .featured
     @State private var showImporter = false
     @State private var showCustomBuilder = false
+    @State private var showAddHubSource = false
     @State private var editingPackage: ProfilePackage?
     @State private var importError: String?
     @State private var searchText: String = ""
     @State private var selectedCategory: String = "全部"
 
-    private let categoryOrder = ["全部", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "自定义 / 热加载", "基础与通用"]
+    public init(coordinator: AppCoordinator, onOpenWorkbench: @escaping () -> Void = {}) {
+        self.coordinator = coordinator
+        self.onOpenWorkbench = onOpenWorkbench
+    }
+
+    private let categoryOrder = ["全部", "社区下载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "自定义 / 热加载", "基础与通用"]
 
     private func categoryName(for pkg: ProfilePackage) -> String {
+        if pkg.manifest.id.hasPrefix("eu.w0x7ce.hub.") {
+            return "社区下载"
+        }
         if pkg.source != .builtin {
             return "自定义 / 热加载"
         }
@@ -41,7 +61,7 @@ public struct ProfileLibraryView: View {
     }
 
     private var groupedProfiles: [(category: String, items: [ProfilePackage])] {
-        let order = ["自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+        let order = ["社区下载", "自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
         var buckets: [String: [ProfilePackage]] = [:]
         for pkg in filteredProfiles {
             buckets[categoryName(for: pkg), default: []].append(pkg)
@@ -60,69 +80,82 @@ public struct ProfileLibraryView: View {
         return result
     }
 
+    private var searchPrompt: String {
+        if segment == .installed {
+            return "搜索已安装模型 / Franka / G1 / PX4 / 自定义"
+        }
+        if hubProvider == .huggingFace {
+            return "搜 HuggingFace 社区 (nvidia / lerobot / GR00T / so101)"
+        }
+        if hubProvider == .github {
+            return "搜 GitHub 开源 URDF 仓库 (unitree / kuka / arm / spider)"
+        }
+        return "搜索 120+ NVIDIA / URDF / 社区开源机器人"
+    }
+
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    categoryFilterBar
-                    quickActionsStrip
-
-                    if let importError {
-                        Text(importError)
-                            .font(.caption)
-                            .foregroundStyle(ForgeTheme.danger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
+                VStack(spacing: 12) {
+                    // Unified top 2-mode switcher: Installed Offline Models vs Online Discover & Download
+                    Picker("模式", selection: $segment) {
+                        Text("已安装 (\(coordinator.profiles.count))").tag(LibrarySegment.installed)
+                        Text("在线扩展 (120+)").tag(LibrarySegment.discover)
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
 
-                    if groupedProfiles.isEmpty {
-                        ContentUnavailableView.search(text: searchText)
-                            .padding(.top, 40)
+                    if segment == .installed {
+                        installedLibraryContent
                     } else {
-                        LazyVStack(spacing: 16, pinnedViews: []) {
-                            ForEach(groupedProfiles, id: \.category) { group in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack {
-                                        Text(group.category)
-                                            .font(.subheadline.weight(.bold))
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                        Text("\(group.items.count) 套")
-                                            .font(.caption2.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(.horizontal, 4)
-
-                                    ForEach(group.items) { pkg in
-                                        profileCard(pkg)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-
-                    if !coordinator.reloadEvents.isEmpty {
-                        reloadHistoryCard
-                            .padding(.horizontal, 16)
+                        RobotModelHubContentView(
+                            coordinator: coordinator,
+                            searchText: $searchText,
+                            selectedProvider: $hubProvider,
+                            showAddSourceSheet: $showAddHubSource,
+                            onOpenWorkbench: onOpenWorkbench
+                        )
                     }
                 }
                 .padding(.vertical, 10)
             }
             .background(ForgeTheme.surfaceBackground)
             .navigationTitle(L10n.t("library.title"))
-            .searchable(text: $searchText, prompt: "搜索 Franka / G1 / Go2 / PX4 / UUV / 自定义")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: searchPrompt)
+            .onSubmit(of: .search) {
+                guard segment == .discover else { return }
+                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if hubProvider == .huggingFace {
+                    Task { await hub.searchHuggingFace(query: q.isEmpty ? "PhysicalAI-Robotics" : q) }
+                } else if hubProvider == .github {
+                    Task { await hub.searchGitHubURDF(query: q.isEmpty ? "robot" : q) }
+                }
+            }
+            .onAppear {
+                hub.syncOfflineStates(from: coordinator.profiles)
+            }
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        showImporter = true
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            showCustomBuilder = true
+                        } label: {
+                            Label(L10n.t("library.custom_wizard"), systemImage: "plus.square.on.square")
+                        }
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label(L10n.t("library.import_urdf"), systemImage: "square.and.arrow.down")
+                        }
+                        Divider()
+                        Button {
+                            showAddHubSource = true
+                        } label: {
+                            Label("添加 GitHub / HuggingFace / URL 源", systemImage: "globe.badge.chevron.backward")
+                        }
                     } label: {
-                        Image(systemName: "square.and.arrow.down")
-                    }
-                    Button {
-                        showCustomBuilder = true
-                    } label: {
-                        Label("新建配置", systemImage: "plus.circle.fill")
+                        Image(systemName: "plus.circle.fill")
                     }
                 }
             }
@@ -137,6 +170,7 @@ public struct ProfileLibraryView: View {
                         do {
                             try coordinator.importPackageFile(url: url)
                             importError = nil
+                            onOpenWorkbench()
                         } catch {
                             importError = "导入失败: \(error.localizedDescription)"
                         }
@@ -151,6 +185,100 @@ public struct ProfileLibraryView: View {
             .sheet(isPresented: $showCustomBuilder) {
                 CustomProfileBuilderSheet(coordinator: coordinator)
             }
+            .sheet(isPresented: $showAddHubSource) {
+                AddCustomHubSourceSheet(hub: hub)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var installedLibraryContent: some View {
+        let downloadedCount = coordinator.profiles.filter { $0.manifest.id.hasPrefix("eu.w0x7ce.hub.") }.count
+        let totalBytes = hub.totalOfflineBytes()
+
+        // Compact gateway card bridging Installed <-> Online Expansion cleanly
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(ForgeTheme.accent.opacity(0.16))
+                    .frame(width: 38, height: 38)
+                Image(systemName: "globe.americas.fill")
+                    .font(.headline)
+                    .foregroundStyle(ForgeTheme.accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("离线就绪 \(coordinator.profiles.count) 套 · 社区已下 \(downloadedCount) 款")
+                    .font(.caption.weight(.bold))
+                Text(downloadedCount > 0
+                     ? "离线网格缓存 \(totalBytes >= 1024*1024 ? String(format: "%.1f MB", Double(totalBytes)/(1024*1024)) : "\(max(1, totalBytes/1024)) KB") · 可随时离线 3D 操控"
+                     : "点击右侧探索 NVIDIA Isaac / 百款 URDF / HuggingFace 离线下载")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    segment = .discover
+                }
+                ForgeHaptics.light()
+            } label: {
+                Text("下载更多")
+                    .font(.caption2.weight(.bold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(ForgeTheme.accent)
+            .controlSize(.mini)
+        }
+        .padding(12)
+        .background(ForgeTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(ForgeTheme.accent.opacity(0.18), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
+
+        categoryFilterBar
+
+        if let importError {
+            Text(importError)
+                .font(.caption)
+                .foregroundStyle(ForgeTheme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+        }
+
+        if groupedProfiles.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+                .padding(.top, 40)
+        } else {
+            LazyVStack(spacing: 16, pinnedViews: []) {
+                ForEach(groupedProfiles, id: \.category) { group in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(group.category)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(group.items.count) 套")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 4)
+
+                        ForEach(group.items) { pkg in
+                            profileCard(pkg)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+
+        if !coordinator.reloadEvents.isEmpty {
+            reloadHistoryCard
+                .padding(.horizontal, 16)
         }
     }
 
@@ -317,9 +445,10 @@ public struct ProfileLibraryView: View {
                 HStack(spacing: 8) {
                     Button {
                         ForgeHaptics.medium()
-                        coordinator.applyHotReload(pkg)
+                        _ = coordinator.applyHotReload(pkg, silentBanner: false, persist: false)
+                        onOpenWorkbench()
                     } label: {
-                        Label(isActive ? "重载模型" : "加载到工作台", systemImage: isActive ? "arrow.clockwise" : "play.fill")
+                        Label(isActive ? "进入工作台" : "加载控制", systemImage: "play.fill")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -358,6 +487,8 @@ public struct ProfileLibraryView: View {
 
     private func categoryAccent(_ category: String) -> Color {
         switch category {
+        case "社区下载": return ForgeTheme.success
+        case "动态 URDF / 自定义结构": return Color(hex: "#06B6D4")
         case "NVIDIA 开源机器人": return Color(hex: "#76B900")
         case "PX4 经典载具": return ForgeTheme.accent
         case "自定义 / 热加载": return ForgeTheme.luaBadge

@@ -1,7 +1,7 @@
 "tab.dashboard" = "ワークベンチ";
 "tab.monitor" = "モニター";
 "tab.devices" = "デバイス";
-"tab.library" = "ライブラリ";
+"tab.library" = "モデル庫";
 "lang.system" = "システム設定";
 "lang.title" = "表示言語";
 "dashboard.switch_model" = "モデル切替";
@@ -50,7 +50,7 @@
 "paywall.manage" = "サブスクリプション管理";
 "paywall.legal" = "お支払いは Apple ID に請求され、期間終了24時間前までにキャンセルしない限り自動更新されます。買い切り版は1回限りです。";
 "paywall.unlocked_banner" = "TwinDeck Pro の全機能がアンロックされています！";
-"library.title" = "プロファイル庫";
+"library.title" = "モデル＆ハブ";
 "library.import_urdf" = "URDF / パッケージ読込";
 "library.custom_wizard" = "カスタムBLEウィザード";
 "monitor.title" = "BLE/WS モニター";

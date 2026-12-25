@@ -1,7 +1,7 @@
 "tab.dashboard" = "Werkbank";
 "tab.monitor" = "Monitor";
 "tab.devices" = "Geräte";
-"tab.library" = "Bibliothek";
+"tab.library" = "Modelle";
 "lang.system" = "Systemstandard";
 "lang.title" = "Sprache";
 "dashboard.switch_model" = "Modelle";
@@ -50,7 +50,7 @@
 "paywall.manage" = "Abo verwalten";
 "paywall.legal" = "Die Zahlung erfolgt über Ihre Apple-ID und verlängert sich automatisch, sofern nicht 24 Std. vorher gekündigt. Lifetime ist ein Einmalkauf.";
 "paywall.unlocked_banner" = "Alle TwinDeck Pro-Funktionen sind freigeschaltet!";
-"library.title" = "Profil-Bibliothek";
+"library.title" = "Modelle & Hub";
 "library.import_urdf" = "URDF / Paket importieren";
 "library.custom_wizard" = "BLE-Assistent";
 "monitor.title" = "BLE/WS-Monitor";
