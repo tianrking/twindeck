@@ -9,21 +9,55 @@ public struct LANHealthSnapshot: Codable, Sendable {
     public let revision: String
     public let bleConnected: Bool
     public let port: UInt16
+    public let wsClients: Int
+
+    public init(
+        status: String,
+        deviceName: String,
+        activeProfileID: String,
+        revision: String,
+        bleConnected: Bool,
+        port: UInt16,
+        wsClients: Int = 0
+    ) {
+        self.status = status
+        self.deviceName = deviceName
+        self.activeProfileID = activeProfileID
+        self.revision = revision
+        self.bleConnected = bleConnected
+        self.port = port
+        self.wsClients = wsClients
+    }
+}
+
+private final class WSClientSession {
+    let id = UUID()
+    let connection: NWConnection
+    var buffer = Data()
+
+    init(connection: NWConnection) {
+        self.connection = connection
+    }
 }
 
 public final class LANHotReloadServer {
     public var onStatusChanged: ((Bool, UInt16, String) -> Void)?
+    public var onWSClientCountChanged: ((Int) -> Void)?
     public var onLog: ((LogDirection, String, String, String?) -> Void)?
     public var healthProvider: (() -> LANHealthSnapshot)?
     public var onReceivePackage: ((ProfilePackage) -> Result<HotReloadEvent, Error>)?
+    public var onWSCommand: ((WSBridgeCommand, @escaping (WSBridgeEventEnvelope) -> Void) -> Void)?
+    public var welcomeSnapshotProvider: (() -> WSBridgeEventEnvelope)?
 
     private let queue = DispatchQueue(label: "eu.w0x7ce.bleforge.lan-server", qos: .userInitiated)
     private var listener: NWListener?
+    private var wsClients: [UUID: WSClientSession] = [:]
     private let maxBodyBytes = 4 * 1024 * 1024
 
     public private(set) var isRunning: Bool = false
     public private(set) var boundPort: UInt16 = 0
     public private(set) var advertisedIP: String = "127.0.0.1"
+    public private(set) var wsClientCount: Int = 0
 
     public init() {}
 
@@ -31,10 +65,14 @@ public final class LANHotReloadServer {
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
+        for client in wsClients.values {
+            client.connection.cancel()
+        }
     }
 
     public func start(port: UInt16 = 8765, serviceName: String = "BleForge", enableBonjour: Bool = true) {
-        queue.async {
+        queue.async { [weak self] in
+            guard let self else { return }
             self.stopLocked()
 
             do {
@@ -62,7 +100,7 @@ public final class LANHotReloadServer {
                         self.advertisedIP = Self.localWiFiIPv4() ?? "127.0.0.1"
                         let url = "http://\(self.advertisedIP):\(self.boundPort)"
                         self.emitStatus(true, self.boundPort, url)
-                        self.emitLog(.system, "LAN", "热重载服务已启动: \(url) (Bonjour: _bleforge._tcp)")
+                        self.emitLog(.system, "LAN", "热重载 + WS 透传网关已启动: \(url) (WS: /api/v1/ws)")
                     case .failed(let error):
                         self.isRunning = false
                         self.emitStatus(false, 0, "启动失败: \(error.localizedDescription)")
@@ -94,15 +132,35 @@ public final class LANHotReloadServer {
         }
     }
 
+    /// Broadcasts a BLE RX/TX/state/reload event to all connected PC WebSocket bridge clients.
+    public func broadcastWSEvent(_ event: WSBridgeEventEnvelope) {
+        let frame = WSFrameCodec.encodeText(event.toJSONString())
+        queue.async { [weak self] in
+            guard let self, !self.wsClients.isEmpty else { return }
+            for session in self.wsClients.values {
+                session.connection.send(content: frame, completion: .contentProcessed { [weak self] err in
+                    if err != nil {
+                        self?.removeWSClient(session.id)
+                    }
+                })
+            }
+        }
+    }
+
     private func stopLocked() {
         listener?.cancel()
         listener = nil
+        for client in wsClients.values {
+            client.connection.cancel()
+        }
+        wsClients.removeAll()
+        updateWSCountLocked()
         isRunning = false
         boundPort = 0
         emitStatus(false, 0, "已停止")
     }
 
-    // MARK: - HTTP/1.1 Connection Handling
+    // MARK: - HTTP/1.1 & WebSocket Upgrade Handling
 
     private func handleConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
@@ -146,6 +204,7 @@ public final class LANHotReloadServer {
         let path: String
         let headers: [String: String]
         let body: Data
+        let trailingBytes: Data
     }
 
     private static func tryParseHTTPRequest(_ data: Data) -> HTTPRequest? {
@@ -184,8 +243,11 @@ public final class LANHotReloadServer {
         let body = contentLength > 0
             ? data.subdata(in: bodyStart..<(bodyStart + contentLength))
             : Data()
+        let trailing = (bodyStart + contentLength) < data.count
+            ? data.subdata(in: (bodyStart + contentLength)..<data.count)
+            : Data()
 
-        return HTTPRequest(method: method, path: path, headers: headers, body: body)
+        return HTTPRequest(method: method, path: path, headers: headers, body: body, trailingBytes: trailing)
     }
 
     private func routeRequest(_ req: HTTPRequest, on connection: NWConnection) {
@@ -196,14 +258,31 @@ public final class LANHotReloadServer {
             return
         }
 
+        // Bidirectional WebSocket BLE Bridge: ws://<ip>:8765/api/v1/ws
+        if req.method == "GET" && (cleanPath == "/api/v1/ws" || cleanPath == "/ws"),
+           let wsKey = req.headers["sec-websocket-key"], !wsKey.isEmpty {
+            upgradeToWebSocket(connection: connection, clientKey: wsKey, initialBytes: req.trailingBytes)
+            return
+        }
+
         if req.method == "GET" && (cleanPath == "/api/v1/health" || cleanPath == "/health") {
-            let snap = healthProvider?() ?? LANHealthSnapshot(
+            let base = healthProvider?() ?? LANHealthSnapshot(
                 status: "ok",
                 deviceName: "BleForge",
                 activeProfileID: "",
                 revision: "",
                 bleConnected: false,
-                port: boundPort
+                port: boundPort,
+                wsClients: wsClientCount
+            )
+            let snap = LANHealthSnapshot(
+                status: base.status,
+                deviceName: base.deviceName,
+                activeProfileID: base.activeProfileID,
+                revision: base.revision,
+                bleConnected: base.bleConnected,
+                port: boundPort,
+                wsClients: wsClientCount
             )
             let data = (try? JSONEncoder().encode(snap)) ?? Data("{\"status\":\"ok\"}".utf8)
             sendRawResponse(on: connection, status: "200 OK", contentType: "application/json", body: data)
@@ -242,6 +321,122 @@ public final class LANHotReloadServer {
         }
 
         sendResponse(on: connection, status: "404 Not Found", jsonBody: ["ok": false, "error": "未知路径: \(cleanPath)"])
+    }
+
+    // MARK: - WebSocket Session Loop
+
+    private func upgradeToWebSocket(connection: NWConnection, clientKey: String, initialBytes: Data) {
+        let accept = WSFrameCodec.computeAcceptKey(clientKey: clientKey)
+        let handshake = "HTTP/1.1 101 Switching Protocols\r\n" +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: \(accept)\r\n\r\n"
+
+        let session = WSClientSession(connection: connection)
+        session.buffer = initialBytes
+        wsClients[session.id] = session
+        updateWSCountLocked()
+        emitLog(.system, "WS-BRIDGE", "PC 调试客户端已连接 WebSocket 透传桥接（当前在线: \(wsClients.count)）")
+
+        connection.send(content: Data(handshake.utf8), completion: .contentProcessed { [weak self] err in
+            guard let self else { return }
+            if err != nil {
+                self.removeWSClient(session.id)
+                return
+            }
+            if let welcome = self.welcomeSnapshotProvider?() {
+                let frame = WSFrameCodec.encodeText(welcome.toJSONString())
+                connection.send(content: frame, completion: .contentProcessed { _ in })
+            }
+            if !session.buffer.isEmpty {
+                self.processWSBuffer(session)
+            }
+            self.receiveWSLoop(session)
+        })
+    }
+
+    private func receiveWSLoop(_ session: WSClientSession) {
+        session.connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] content, _, isComplete, error in
+            guard let self else { return }
+            if let content, !content.isEmpty {
+                session.buffer.append(content)
+                self.processWSBuffer(session)
+            }
+            if error != nil || isComplete {
+                self.removeWSClient(session.id)
+                return
+            }
+            self.receiveWSLoop(session)
+        }
+    }
+
+    private func processWSBuffer(_ session: WSClientSession) {
+        let frames = WSFrameCodec.parseFrames(from: &session.buffer)
+        for frame in frames {
+            switch frame.opcode {
+            case WSFrame.opcodeClose:
+                let closeFrame = WSFrameCodec.encodeServerFrame(opcode: WSFrame.opcodeClose, payload: Data())
+                session.connection.send(content: closeFrame, completion: .contentProcessed { [weak self] _ in
+                    self?.removeWSClient(session.id)
+                })
+                return
+            case WSFrame.opcodePing:
+                let pong = WSFrameCodec.encodeServerFrame(opcode: WSFrame.opcodePong, payload: frame.payload)
+                session.connection.send(content: pong, completion: .contentProcessed { _ in })
+            case WSFrame.opcodeText, WSFrame.opcodeBinary:
+                handleIncomingWSMessage(frame.payload, session: session)
+            default:
+                break
+            }
+        }
+    }
+
+    private func handleIncomingWSMessage(_ payload: Data, session: WSClientSession) {
+        do {
+            let cmd = try JSONDecoder().decode(WSBridgeCommand.self, from: payload)
+            guard let handler = onWSCommand else {
+                let ack = WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "命令处理器未就绪")
+                sendWSEvent(ack, to: session)
+                return
+            }
+            handler(cmd) { [weak self] reply in
+                self?.sendWSEvent(reply, to: session)
+            }
+        } catch {
+            let ack = WSBridgeEventEnvelope(type: "ack", ok: false, error: "JSON 指令解析失败: \(error.localizedDescription)")
+            sendWSEvent(ack, to: session)
+        }
+    }
+
+    private func sendWSEvent(_ event: WSBridgeEventEnvelope, to session: WSClientSession) {
+        let frame = WSFrameCodec.encodeText(event.toJSONString())
+        queue.async { [weak self] in
+            guard let self, self.wsClients[session.id] != nil else { return }
+            session.connection.send(content: frame, completion: .contentProcessed { [weak self] err in
+                if err != nil {
+                    self?.removeWSClient(session.id)
+                }
+            })
+        }
+    }
+
+    private func removeWSClient(_ id: UUID) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if let removed = self.wsClients.removeValue(forKey: id) {
+                removed.connection.cancel()
+                self.updateWSCountLocked()
+                self.emitLog(.system, "WS-BRIDGE", "PC WebSocket 客户端已断开（当前在线: \(self.wsClients.count)）")
+            }
+        }
+    }
+
+    private func updateWSCountLocked() {
+        let count = wsClients.count
+        wsClientCount = count
+        DispatchQueue.main.async { [weak self] in
+            self?.onWSClientCountChanged?(count)
+        }
     }
 
     private func sendResponse(on connection: NWConnection, status: String, jsonBody: [String: Any]) {

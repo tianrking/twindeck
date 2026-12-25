@@ -10,6 +10,11 @@ public struct RootTabView: View {
                     Label("工作台", systemImage: "gauge.with.dots.needle.67percent")
                 }
 
+            DataMonitorView(coordinator: coordinator)
+                .tabItem {
+                    Label("透传抓包", systemImage: "waveform.and.magnifyingglass")
+                }
+
             DevicesAndChannelsView(coordinator: coordinator)
                 .tabItem {
                     Label("设备与通道", systemImage: "dot.radiowaves.left.and.right")

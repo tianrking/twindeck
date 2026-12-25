@@ -29,10 +29,27 @@ public final class AppCoordinator: ObservableObject {
     @Published public var reloadEvents: [HotReloadEvent] = []
     @Published public var activeBanner: HotReloadEvent?
 
-    // Channel 1: LAN / Relay / MQTT State
+    // Channel 1: LAN / Relay / MQTT / WS Bridge State
     @Published public var lanRunning: Bool = false
     @Published public var lanPort: UInt16 = 8765
     @Published public var lanURLText: String = "未启动"
+    @Published public var wsClientCount: Int = 0
+    @Published public var wsBridgeEnabled: Bool = true
+    public var wsURLText: String {
+        guard lanRunning else { return "服务未启动" }
+        return lanURLText.replacingOccurrences(of: "http://", with: "ws://") + "/api/v1/ws"
+    }
+
+    // Packet Sniffer / Raw Stream Monitor
+    @Published public var packetRecords: [BLEPacketRecord] = []
+    @Published public var isCapturePaused: Bool = false
+    private var packetSequence: Int = 0
+    private let maxPacketRecords = 600
+
+    // 30fps Telemetry Coalescing Buffer (keeps 100Hz+ BLE streams butter-smooth)
+    private var pendingTelemetry: [String: AnyValue] = [:]
+    private var pendingChartPoints: [String: [ChartSample]] = [:]
+    private var flushTimer: Timer?
 
     @Published public var relayConfig: RelayConfig = RelayConfig()
     @Published public var relayConnected: Bool = false
@@ -94,11 +111,77 @@ public final class AppCoordinator: ObservableObject {
         loadPersistedChannelConfigs()
 
         _ = applyHotReload(merged[0], silentBanner: true, persist: false)
+        startTelemetryFlushTimer()
         startLANServer()
         store.probeICloudAndStartMonitor()
 
         if transportMode == .mock {
             startScan()
+        }
+    }
+
+    deinit {
+        flushTimer?.invalidate()
+    }
+
+    private func startTelemetryFlushTimer() {
+        flushTimer?.invalidate()
+        flushTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.flushBufferedTelemetry()
+            }
+        }
+    }
+
+    private func flushBufferedTelemetry() {
+        guard !pendingTelemetry.isEmpty || !pendingChartPoints.isEmpty else { return }
+        for (k, v) in pendingTelemetry {
+            telemetryValues[k] = v
+        }
+        pendingTelemetry.removeAll(keepingCapacity: true)
+
+        for (k, samples) in pendingChartPoints {
+            var list = chartSeries[k] ?? []
+            list.append(contentsOf: samples)
+            if list.count > maxChartPoints {
+                list.removeFirst(list.count - maxChartPoints)
+            }
+            chartSeries[k] = list
+        }
+        pendingChartPoints.removeAll(keepingCapacity: true)
+    }
+
+    public func clearPacketRecords() {
+        packetRecords.removeAll()
+        packetSequence = 0
+    }
+
+    public func exportCaptureURL() -> URL? {
+        try? BLEPacketRecord.exportJSONL(packetRecords)
+    }
+
+    private func recordPacket(
+        direction: PacketDirection,
+        serviceUUID: String,
+        characteristicUUID: String,
+        alias: String,
+        bytes: [UInt8],
+        decodedSummary: String? = nil
+    ) {
+        guard !isCapturePaused else { return }
+        packetSequence += 1
+        let rec = BLEPacketRecord(
+            sequence: packetSequence,
+            direction: direction,
+            serviceUUID: serviceUUID,
+            characteristicUUID: characteristicUUID,
+            alias: alias,
+            bytes: bytes,
+            decodedSummary: decodedSummary
+        )
+        packetRecords.insert(rec, at: 0)
+        if packetRecords.count > maxPacketRecords {
+            packetRecords.removeLast(packetRecords.count - maxPacketRecords)
         }
     }
 
@@ -234,6 +317,31 @@ public final class AppCoordinator: ObservableObject {
                 self?.lanURLText = url
             }
         }
+        lanServer.onWSClientCountChanged = { [weak self] count in
+            Task { @MainActor in
+                self?.wsClientCount = count
+            }
+        }
+        lanServer.welcomeSnapshotProvider = { [weak self] in
+            guard let self else { return WSBridgeEventEnvelope(type: "welcome") }
+            var snap: WSBridgeEventEnvelope!
+            let sem = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                snap = self.makeStatusEnvelope(type: "welcome")
+                sem.signal()
+            }
+            sem.wait()
+            return snap
+        }
+        lanServer.onWSCommand = { [weak self] cmd, reply in
+            Task { @MainActor in
+                guard let self else {
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "AppCoordinator unavailable"))
+                    return
+                }
+                self.handleWSBridgeCommand(cmd, reply: reply)
+            }
+        }
         lanServer.onLog = { [weak self] dir, tag, msg, hex in
             Task { @MainActor in
                 self?.appendLog(dir, tag, msg, hex)
@@ -252,7 +360,8 @@ public final class AppCoordinator: ObservableObject {
                     activeProfileID: self.activePackage.manifest.id,
                     revision: self.activePackage.revision,
                     bleConnected: self.connectionState.isConnected,
-                    port: self.lanPort
+                    port: self.lanPort,
+                    wsClients: self.wsClientCount
                 )
                 sem.signal()
             }
@@ -343,9 +452,32 @@ public final class AppCoordinator: ObservableObject {
         activeTransport.disconnect()
     }
 
-    public func writeRaw(serviceUUID: String?, characteristicUUID: String, data: Data, mode: BLEWriteMode = .withResponse) {
+    public func writeRaw(serviceUUID: String?, characteristicUUID: String, data: Data, mode: BLEWriteMode = .withResponse, fromWS: Bool = false) {
         do {
             try activeTransport.write(serviceUUID: serviceUUID, characteristicUUID: characteristicUUID, data: data, mode: mode)
+            let bytes = Array(data)
+            let alias = activePackage.manifest.gatt.first(where: {
+                $0.value.characteristic.caseInsensitiveCompare(characteristicUUID) == .orderedSame
+            })?.key ?? characteristicUUID
+            recordPacket(
+                direction: fromWS ? .wsIn : .tx,
+                serviceUUID: serviceUUID ?? "",
+                characteristicUUID: characteristicUUID,
+                alias: alias,
+                bytes: bytes
+            )
+            if wsBridgeEnabled {
+                lanServer.broadcastWSEvent(WSBridgeEventEnvelope(
+                    type: "ble_tx",
+                    service: serviceUUID,
+                    characteristic: characteristicUUID,
+                    alias: alias,
+                    hex: ProtocolCryptoHelper.toHex(bytes),
+                    utf8: BLEPacketRecord.printableASCII(bytes),
+                    base64: data.base64EncodedString(),
+                    length: bytes.count
+                ))
+            }
         } catch {
             appendLog(.error, "BLE", error.localizedDescription)
         }
@@ -399,6 +531,15 @@ public final class AppCoordinator: ObservableObject {
 
             if connectionState.isConnected {
                 subscribeProfileNotifyEndpoints()
+            }
+            if wsBridgeEnabled {
+                lanServer.broadcastWSEvent(WSBridgeEventEnvelope(
+                    type: "profile_reloaded",
+                    detail: package.source.rawValue,
+                    profileId: package.manifest.id,
+                    profileName: package.manifest.name,
+                    revision: package.revision
+                ))
             }
             return .success(event)
 
@@ -521,6 +662,9 @@ public final class AppCoordinator: ObservableObject {
             Task { @MainActor in
                 guard let self, self.activeTransport === transport else { return }
                 self.discoveredDevices = devices
+                if self.wsBridgeEnabled {
+                    self.lanServer.broadcastWSEvent(WSBridgeEventEnvelope(type: "devices", devices: devices))
+                }
             }
         }
 
@@ -532,6 +676,9 @@ public final class AppCoordinator: ObservableObject {
                     self.discoveredServices = []
                     self.selfDescribingLoader.cancel()
                     self.selfDescribingProgress = .idle
+                }
+                if self.wsBridgeEnabled {
+                    self.lanServer.broadcastWSEvent(self.makeStatusEnvelope(type: "ble_state"))
                 }
             }
         }
@@ -576,34 +723,267 @@ public final class AppCoordinator: ObservableObject {
             $0.value.characteristic.caseInsensitiveCompare(characteristicUUID) == .orderedSame
         })?.key ?? characteristicUUID
 
-        // Always record raw RX unless high-frequency telemetry (keep console clean yet inspectable)
+        // Always record raw RX & forward to WebSocket bridge with zero delay
+        var decodedValues: [String: AnyValue]?
+        var summary: String?
+
         if activePackage.manifest.runtime == .none {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines)
             appendLog(.rx, alias, text ?? "\(bytes.count) B", ProtocolCryptoHelper.toHex(bytes))
-            return
-        }
-
-        do {
-            let decoded = try runtime.decode(alias: alias, bytes: bytes, state: telemetryValues)
-            for line in decoded.logs {
-                appendLog(.script, activePackage.manifest.runtime.rawValue.uppercased(), line)
-            }
-            if !decoded.values.isEmpty {
-                let now = Date()
-                for (k, v) in decoded.values {
-                    telemetryValues[k] = v
-                    if let num = v.doubleValue {
-                        var list = chartSeries[k] ?? []
-                        list.append(ChartSample(timestamp: now, value: num))
-                        if list.count > maxChartPoints {
-                            list.removeFirst(list.count - maxChartPoints)
+        } else {
+            do {
+                let decoded = try runtime.decode(alias: alias, bytes: bytes, state: telemetryValues)
+                for line in decoded.logs {
+                    appendLog(.script, activePackage.manifest.runtime.rawValue.uppercased(), line)
+                }
+                if !decoded.values.isEmpty {
+                    decodedValues = decoded.values
+                    summary = decoded.values
+                        .sorted(by: { $0.key < $1.key })
+                        .map { "\($0.key)=\($0.value.formatted(precision: 2))" }
+                        .joined(separator: " ")
+                    let now = Date()
+                    for (k, v) in decoded.values {
+                        pendingTelemetry[k] = v
+                        if let num = v.doubleValue {
+                            var list = pendingChartPoints[k] ?? []
+                            list.append(ChartSample(timestamp: now, value: num))
+                            pendingChartPoints[k] = list
                         }
-                        chartSeries[k] = list
                     }
                 }
+            } catch {
+                appendLog(.error, "DECODE", error.localizedDescription, ProtocolCryptoHelper.toHex(bytes))
             }
-        } catch {
-            appendLog(.error, "DECODE", error.localizedDescription, ProtocolCryptoHelper.toHex(bytes))
+        }
+
+        recordPacket(
+            direction: .rx,
+            serviceUUID: serviceUUID,
+            characteristicUUID: characteristicUUID,
+            alias: alias,
+            bytes: bytes,
+            decodedSummary: summary
+        )
+
+        if wsBridgeEnabled {
+            lanServer.broadcastWSEvent(WSBridgeEventEnvelope(
+                type: "ble_rx",
+                service: serviceUUID,
+                characteristic: characteristicUUID,
+                alias: alias,
+                hex: ProtocolCryptoHelper.toHex(bytes),
+                utf8: BLEPacketRecord.printableASCII(bytes),
+                base64: data.base64EncodedString(),
+                length: bytes.count,
+                decoded: decodedValues
+            ))
+        }
+    }
+
+    // MARK: - Bidirectional WebSocket Bridge Command Handler
+
+    public func makeStatusEnvelope(type: String, id: String? = nil) -> WSBridgeEventEnvelope {
+        WSBridgeEventEnvelope(
+            type: type,
+            id: id,
+            ok: true,
+            deviceName: connectionState.connectedDevice?.name ?? UIDevice.current.name,
+            bleConnected: connectionState.isConnected,
+            mtu: activeTransport.negotiatedWriteMTU,
+            profileId: activePackage.manifest.id,
+            profileName: activePackage.manifest.name,
+            revision: activePackage.revision,
+            wsClients: wsClientCount,
+            devices: discoveredDevices
+        )
+    }
+
+    private func handleWSBridgeCommand(_ cmd: WSBridgeCommand, reply: @escaping (WSBridgeEventEnvelope) -> Void) {
+        switch cmd.type.lowercased() {
+        case "status", "ping":
+            reply(makeStatusEnvelope(type: "status", id: cmd.id))
+
+        case "scan":
+            startScan()
+            reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "started scan", devices: discoveredDevices))
+
+        case "stop_scan":
+            stopScan()
+            reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "stopped scan"))
+
+        case "connect":
+            guard let idStr = cmd.deviceId, let uuid = UUID(uuidString: idStr) else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "缺少合法的 deviceId (UUID)"))
+                return
+            }
+            activeTransport.connect(deviceID: uuid)
+            reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "connecting \(idStr)"))
+
+        case "disconnect":
+            disconnect()
+            reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "disconnected"))
+
+        case "ble_write":
+            guard connectionState.isConnected else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "iPhone 尚未连接 BLE 设备"))
+                return
+            }
+            let payloadData: Data
+            if let hex = cmd.hex, !hex.isEmpty {
+                payloadData = Data(ProtocolCryptoHelper.fromHex(hex))
+            } else if let b64 = cmd.base64, let d = Data(base64Encoded: b64) {
+                payloadData = d
+            } else if let text = cmd.utf8 {
+                payloadData = Data(text.utf8)
+            } else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "ble_write 需要提供 hex / base64 / utf8"))
+                return
+            }
+
+            let resolvedSvc: String?
+            let resolvedCh: String
+            let resolvedMode: BLEWriteMode
+            if let alias = cmd.alias, let ep = activePackage.manifest.gatt[alias] {
+                resolvedSvc = ep.service
+                resolvedCh = ep.characteristic
+                resolvedMode = cmd.mode ?? ep.writeType ?? .withoutResponse
+            } else if let ch = cmd.characteristic, !ch.isEmpty {
+                resolvedSvc = cmd.service
+                resolvedCh = ch
+                resolvedMode = cmd.mode ?? .withoutResponse
+            } else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "未指定有效的 alias 或 characteristic UUID"))
+                return
+            }
+
+            do {
+                try activeTransport.write(serviceUUID: resolvedSvc, characteristicUUID: resolvedCh, data: payloadData, mode: resolvedMode)
+                let bytes = Array(payloadData)
+                let aliasLabel = cmd.alias ?? resolvedCh
+                recordPacket(direction: .wsIn, serviceUUID: resolvedSvc ?? "", characteristicUUID: resolvedCh, alias: aliasLabel, bytes: bytes)
+                reply(WSBridgeEventEnvelope(
+                    type: "ack",
+                    id: cmd.id,
+                    ok: true,
+                    detail: "已通过 BLE 发送 \(bytes.count) B",
+                    service: resolvedSvc,
+                    characteristic: resolvedCh,
+                    alias: aliasLabel,
+                    hex: ProtocolCryptoHelper.toHex(bytes),
+                    length: bytes.count
+                ))
+            } catch {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: error.localizedDescription))
+            }
+
+        case "ble_read":
+            guard connectionState.isConnected else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "iPhone 尚未连接 BLE 设备"))
+                return
+            }
+            let resolvedSvc: String?
+            let resolvedCh: String
+            if let alias = cmd.alias, let ep = activePackage.manifest.gatt[alias] {
+                resolvedSvc = ep.service
+                resolvedCh = ep.characteristic
+            } else if let ch = cmd.characteristic, !ch.isEmpty {
+                resolvedSvc = cmd.service
+                resolvedCh = ch
+            } else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "未指定有效的 alias 或 characteristic"))
+                return
+            }
+            do {
+                try activeTransport.read(serviceUUID: resolvedSvc, characteristicUUID: resolvedCh)
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "已触发读取 \(resolvedCh)"))
+            } catch {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: error.localizedDescription))
+            }
+
+        case "ble_notify":
+            guard connectionState.isConnected else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "iPhone 尚未连接 BLE 设备"))
+                return
+            }
+            let enabled = cmd.enabled ?? true
+            let resolvedSvc: String?
+            let resolvedCh: String
+            if let alias = cmd.alias, let ep = activePackage.manifest.gatt[alias] {
+                resolvedSvc = ep.service
+                resolvedCh = ep.characteristic
+            } else if let ch = cmd.characteristic, !ch.isEmpty {
+                resolvedSvc = cmd.service
+                resolvedCh = ch
+            } else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "未指定有效的 alias 或 characteristic"))
+                return
+            }
+            do {
+                try activeTransport.setNotify(serviceUUID: resolvedSvc, characteristicUUID: resolvedCh, enabled: enabled)
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, detail: "Notify=\(enabled)"))
+            } catch {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: error.localizedDescription))
+            }
+
+        case "action":
+            guard let action = cmd.action, !action.isEmpty else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "缺少 action 名称"))
+                return
+            }
+            do {
+                guard let encoded = try runtime.encode(action: action, value: cmd.value ?? .null, state: telemetryValues) else {
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "脚本 encode() 未返回字节流"))
+                    return
+                }
+                let targetAlias = encoded.target ?? cmd.alias ?? "tx"
+                guard let ep = activePackage.manifest.gatt[targetAlias] else {
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "未定义 GATT 端点别名: \(targetAlias)"))
+                    return
+                }
+                guard connectionState.isConnected else {
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "iPhone 尚未连接 BLE 设备"))
+                    return
+                }
+                try activeTransport.write(
+                    serviceUUID: ep.service,
+                    characteristicUUID: ep.characteristic,
+                    data: Data(encoded.bytes),
+                    mode: ep.writeType ?? .withoutResponse
+                )
+                recordPacket(direction: .wsIn, serviceUUID: ep.service, characteristicUUID: ep.characteristic, alias: targetAlias, bytes: encoded.bytes)
+                reply(WSBridgeEventEnvelope(
+                    type: "ack",
+                    id: cmd.id,
+                    ok: true,
+                    detail: "action \(action) 已编码并发送 \(encoded.bytes.count) B",
+                    alias: targetAlias,
+                    hex: ProtocolCryptoHelper.toHex(encoded.bytes),
+                    length: encoded.bytes.count
+                ))
+            } catch {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: error.localizedDescription))
+            }
+
+        case "reload":
+            guard let b64 = cmd.packageBase64, let raw = Data(base64Encoded: b64) else {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "缺少有效的 packageBase64"))
+                return
+            }
+            do {
+                let pkg = try ProfilePackage.decodeBinary(raw, overrideSource: .lan)
+                switch applyHotReload(pkg) {
+                case .success(let ev):
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: true, profileId: ev.profileID, revision: ev.revision))
+                case .failure(let err):
+                    reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: err.localizedDescription))
+                }
+            } catch {
+                reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: error.localizedDescription))
+            }
+
+        default:
+            reply(WSBridgeEventEnvelope(type: "ack", id: cmd.id, ok: false, error: "未知指令类型: \(cmd.type)"))
         }
     }
 
