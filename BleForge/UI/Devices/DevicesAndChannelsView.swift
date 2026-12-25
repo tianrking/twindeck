@@ -103,6 +103,55 @@ public struct DevicesAndChannelsView: View {
                         } label: {
                             Label("打开 GATT 底层浏览器", systemImage: "list.bullet.rectangle")
                         }
+
+                        if coordinator.connectedSupportsSelfDescribing {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Label("通道 2：硬件 BLE 自描述加载", systemImage: "cpu.fill")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(ForgeTheme.success)
+                                    Spacer()
+                                    Button("从硬件拉取面板") {
+                                        coordinator.triggerSelfDescribingFetch()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(ForgeTheme.success)
+                                    .controlSize(.mini)
+                                    .disabled(coordinator.selfDescribingProgress.isBusy)
+                                }
+
+                                switch coordinator.selfDescribingProgress {
+                                case .readingMeta:
+                                    ProgressView(value: 0.05) {
+                                        Text("读取硬件 Meta 校验头…").font(.caption2)
+                                    }
+                                case .downloading(let received, let total):
+                                    ProgressView(value: coordinator.selfDescribingProgress.fraction) {
+                                        Text("从硬件 Flash 读取分片 \(received)/\(total)…").font(.caption2.monospacedDigit())
+                                    }
+                                case .verifying:
+                                    ProgressView(value: 0.96) {
+                                        Text("SHA-256 校验与 GZIP 解压中…").font(.caption2)
+                                    }
+                                case .completed(let name, let rev):
+                                    Text("已自动加载: \(name) (rev \(rev))")
+                                        .font(.caption2)
+                                        .foregroundStyle(ForgeTheme.success)
+                                case .failed(let msg):
+                                    Text("拉取失败: \(msg)")
+                                        .font(.caption2)
+                                        .foregroundStyle(ForgeTheme.danger)
+                                case .idle:
+                                    Text("连接支持自描述的机器人/硬件后，可直接从其 Flash 读出专属 UI 与脚本。")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+
+                        Toggle("连接时自动拉取硬件自描述面板", isOn: $coordinator.autoFetchSelfDescribing)
+                            .font(.caption)
                     }
                 }
 

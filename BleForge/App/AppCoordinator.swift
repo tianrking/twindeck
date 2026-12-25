@@ -42,11 +42,19 @@ public final class AppCoordinator: ObservableObject {
     @Published public var mqttConnected: Bool = false
     @Published public var mqttStatusText: String = "未连接"
 
+    // Channel 2: Hardware BLE Self-Describing State
+    @Published public var selfDescribingProgress: SelfDescribingProgress = .idle
+    @Published public var autoFetchSelfDescribing: Bool = true
+    public var connectedSupportsSelfDescribing: Bool {
+        discoveredServices.contains { $0.uuid == BleForgeUUIDs.selfDescribingService }
+    }
+
     // Internal Engines
     public let runtime = RuntimeContainer()
     public let lanServer = LANHotReloadServer()
     public let relayClient = RelayClient()
     public let mqttClient = MQTTClient()
+    public let selfDescribingLoader = SelfDescribingLoader()
     private let realTransport = CoreBluetoothTransport()
     private let mockTransport = MockBLETransport()
     public var activeTransport: BLETransport {
@@ -71,6 +79,7 @@ public final class AppCoordinator: ObservableObject {
         bindTransportCallbacks(realTransport)
         bindTransportCallbacks(mockTransport)
         bindChannel1Callbacks()
+        bindChannel2Callbacks()
         loadPersistedChannelConfigs()
 
         _ = applyHotReload(builtins[0], silentBanner: true)
@@ -78,6 +87,38 @@ public final class AppCoordinator: ObservableObject {
 
         if transportMode == .mock {
             startScan()
+        }
+    }
+
+    // MARK: - Channel 2 (Hardware BLE Self-Describing)
+
+    public func triggerSelfDescribingFetch() {
+        guard connectionState.isConnected else {
+            appendLog(.error, "BLE-DESC", "尚未连接硬件设备")
+            return
+        }
+        guard connectedSupportsSelfDescribing else {
+            appendLog(.error, "BLE-DESC", "当前设备未提供 BleForge 自描述服务 (\(BleForgeUUIDs.selfDescribingService))")
+            return
+        }
+        selfDescribingLoader.start(using: activeTransport)
+    }
+
+    private func bindChannel2Callbacks() {
+        selfDescribingLoader.onProgressChanged = { [weak self] progress in
+            Task { @MainActor in
+                self?.selfDescribingProgress = progress
+            }
+        }
+        selfDescribingLoader.onCompleted = { [weak self] pkg in
+            Task { @MainActor in
+                self?.applyHotReload(pkg)
+            }
+        }
+        selfDescribingLoader.onLog = { [weak self] dir, tag, msg, hex in
+            Task { @MainActor in
+                self?.appendLog(dir, tag, msg, hex)
+            }
         }
     }
 
@@ -440,6 +481,8 @@ public final class AppCoordinator: ObservableObject {
                 self.connectionState = state
                 if !state.isConnected {
                     self.discoveredServices = []
+                    self.selfDescribingLoader.cancel()
+                    self.selfDescribingProgress = .idle
                 }
             }
         }
@@ -451,6 +494,9 @@ public final class AppCoordinator: ObservableObject {
                 self.discoveredServices = services
                 if !hadServices && !services.isEmpty {
                     self.subscribeProfileNotifyEndpoints()
+                    if self.autoFetchSelfDescribing && self.connectedSupportsSelfDescribing {
+                        self.triggerSelfDescribingFetch()
+                    }
                 }
             }
         }
@@ -471,6 +517,11 @@ public final class AppCoordinator: ObservableObject {
     }
 
     private func handleIncomingCharacteristic(serviceUUID: String, characteristicUUID: String, data: Data) {
+        // Intercept Channel 2 Self-Describing packets before profile script decoding
+        if selfDescribingLoader.handleCharacteristicUpdate(serviceUUID: serviceUUID, characteristicUUID: characteristicUUID, data: data) {
+            return
+        }
+
         let bytes = Array(data)
         let alias = activePackage.manifest.gatt.first(where: {
             $0.value.characteristic.caseInsensitiveCompare(characteristicUUID) == .orderedSame
