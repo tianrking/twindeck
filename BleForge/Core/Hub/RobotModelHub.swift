@@ -20,6 +20,8 @@ public enum HubDownloadState: Equatable {
 
 public enum HubSearchProvider: String, CaseIterable, Identifiable {
     case featured = "精选库"
+    case nvidiaIsaac = "NVIDIA Isaac"
+    case robotDescriptions = "百款 URDF 库"
     case huggingFace = "HuggingFace"
     case github = "GitHub URDF"
     case downloaded = "已下载离线"
@@ -29,7 +31,7 @@ public enum HubSearchProvider: String, CaseIterable, Identifiable {
 }
 
 /// Offline-map-style Robot Model Hub supporting:
-/// 1. 20 verified one-tap downloadable NVIDIA/HuggingFace/Unitree/AgileX/Booster/Kinova/DeepMind robots;
+/// 1. 20 verified one-tap downloadable curated robots + NVIDIA Isaac / PhysicalAI zone + 102-robot `robot-descriptions` official URDF registry;
 /// 2. Zero-API-rate-limit multi-mirror CDN download (jsDelivr CDN -> GitHub Raw -> mirror failover);
 /// 3. Live online search across thousands of HuggingFace Hub (auto-failover huggingface.co <-> hf-mirror.com) and GitHub URDF repos;
 /// 4. Automatic URDF parsing + `package://` & `.dae->.stl/.obj` mesh resolution + parallel STL/OBJ downloading;
@@ -41,6 +43,8 @@ public final class RobotModelHub: ObservableObject {
     private static let customEntriesKey = "eu.w0x7ce.twindeck.hub.custom_entries.v1"
 
     @Published public private(set) var featuredEntries: [HubRobotEntry] = HubFeaturedCatalog.entries()
+    @Published public private(set) var nvidiaIsaacEntries: [HubRobotEntry] = HubFeaturedCatalog.nvidiaIsaacAndPhysicalAIEntries()
+    @Published public private(set) var robotDescriptionsEntries: [HubRobotEntry] = HubFeaturedCatalog.loadRobotDescriptionsRegistry()
     @Published public private(set) var customEntries: [HubRobotEntry] = []
     @Published public private(set) var huggingFaceResults: [HubRobotEntry] = []
     @Published public private(set) var githubResults: [HubRobotEntry] = []
@@ -63,10 +67,13 @@ public final class RobotModelHub: ObservableObject {
 
     // MARK: - Sync Offline Cache State
 
+    private var allKnownEntries: [HubRobotEntry] {
+        featuredEntries + nvidiaIsaacEntries + robotDescriptionsEntries + customEntries + huggingFaceResults + githubResults
+    }
+
     public func syncOfflineStates(from profiles: [ProfilePackage]) {
         let byID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.manifest.id, $0) })
-        let allKnown = featuredEntries + customEntries + huggingFaceResults + githubResults
-        for entry in allKnown {
+        for entry in allKnownEntries {
             if let pkg = byID[entry.localProfileID] {
                 let assetBytes = pkg.assets?.values.reduce(0) { $0 + $1.count } ?? 0
                 let totalBytes = assetBytes + (pkg.urdf?.utf8.count ?? 0) + pkg.script.utf8.count
@@ -95,7 +102,7 @@ public final class RobotModelHub: ObservableObject {
     public func downloadedEntries() -> [HubRobotEntry] {
         var seen = Set<String>()
         var list: [HubRobotEntry] = []
-        for entry in (featuredEntries + customEntries + huggingFaceResults + githubResults) {
+        for entry in allKnownEntries {
             if state(for: entry).isDownloaded && seen.insert(entry.id).inserted {
                 list.append(entry)
             }

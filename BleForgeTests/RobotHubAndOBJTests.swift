@@ -109,4 +109,28 @@ final class RobotHubAndOBJTests: XCTestCase {
         }
         XCTAssertEqual(coordinator.activePackage.manifest.id, pkg.manifest.id)
     }
+
+    @MainActor
+    func testRobotDescriptions102RegistryAndNVIDIAIsaacZoneLoadAndDownloadIiwa7() async throws {
+        let registry = HubFeaturedCatalog.loadRobotDescriptionsRegistry()
+        XCTAssertGreaterThanOrEqual(registry.count, 100, "Bundled robot-descriptions registry must contain 100+ verified robots")
+
+        let expectedIDs = ["rd-iiwa7", "rd-yumi", "rd-baxter", "rd-anymal-c", "rd-cassie", "rd-ability-hand", "rd-cf2", "rd-skydio-x2", "rd-fetch", "rd-tiago", "rd-talos", "rd-gr1"]
+        let idSet = Set(registry.map(\.id))
+        for expected in expectedIDs {
+            XCTAssertTrue(idSet.contains(expected), "Missing iconic robot-descriptions entry: \(expected)")
+        }
+
+        let nvidiaZone = HubFeaturedCatalog.nvidiaIsaacAndPhysicalAIEntries()
+        XCTAssertGreaterThanOrEqual(nvidiaZone.count, 25, "NVIDIA Isaac / PhysicalAI zone should contain 25+ entries")
+
+        // Live download KUKA iiwa 7 from pinned robot-descriptions commit via jsDelivr
+        let iiwa7 = try XCTUnwrap(registry.first(where: { $0.id == "rd-iiwa7" }))
+        let pkg = try await RobotModelHub.shared.downloadFromGitHub(iiwa7)
+        try ManifestValidator.validate(pkg.manifest)
+        let rig = try XCTUnwrap(pkg.resolvedCustomRig())
+        XCTAssertGreaterThanOrEqual(pkg.effectiveJointSpecs().count, 7)
+        let sceneRig = Robot3DSceneRig(modelType: .custom, customRig: rig, assets: pkg.assets ?? [:], rigSignature: pkg.rigSignature)
+        XCTAssertGreaterThanOrEqual(sceneRig.jointNodes.count, 7)
+    }
 }

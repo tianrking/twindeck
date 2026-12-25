@@ -93,6 +93,121 @@ public struct HubRobotEntry: Codable, Identifiable, Equatable, Hashable, Sendabl
 /// Unitree Robotics, AgileX, Booster, Kinova, Franka, Google DeepMind, and ANYbotics.
 public enum HubFeaturedCatalog {
     public static let categories = ["全部", "机械臂", "人形机器人", "四足 / 轮足", "移动底盘 / 载具"]
+    public static let registryCategories = ["全部", "工业与协作机械臂", "人形 / 移动操作", "四足 / 足式", "灵巧手 / 夹爪", "载具 / 无人机 / 底盘"]
+
+    /// Loads the bundled 102-robot verified `robot-descriptions` official URDF registry (pinned commit SHAs -> zero rate limit via jsDelivr).
+    public static func loadRobotDescriptionsRegistry() -> [HubRobotEntry] {
+        guard let url = Bundle.main.url(forResource: "robot_descriptions_catalog", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([HubRobotEntry].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    /// Curated NVIDIA Isaac Sim / Isaac Lab & HuggingFace PhysicalAI-Robotics collection,
+    /// pairing NVIDIA's ecosystem models with real downloadable open-source URDF + STL/OBJ twins.
+    public static func nvidiaIsaacAndPhysicalAIEntries() -> [HubRobotEntry] {
+        let physicalAI: [HubRobotEntry] = [
+            HubRobotEntry(
+                id: "nv-physicalai-groot-x",
+                name: "NVIDIA PhysicalAI GR00T X-Embodiment",
+                organization: "NVIDIA · PhysicalAI",
+                category: "人形 / 移动操作",
+                summary: "HuggingFace nvidia/PhysicalAI-Robotics-GR00T-X-Embodiment-Sim 跨本体仿真集，一键绑定人形全身 3D 数字孪生与实时控制",
+                sourceKind: .huggingFace,
+                repoType: .hfDataset,
+                repoID: "nvidia/PhysicalAI-Robotics-GR00T-X-Embodiment-Sim",
+                branch: "main",
+                dofHint: "NVIDIA X-Embodiment",
+                estimatedSizeMB: 3.0,
+                tags: ["nvidia", "physicalai", "groot", "isaac", "humanoid", "huggingface"]
+            ),
+            HubRobotEntry(
+                id: "nv-groot-n1-7",
+                name: "NVIDIA GR00T N1.7-3B 具身基础模型",
+                organization: "NVIDIA · GR00T",
+                category: "人形 / 移动操作",
+                summary: "NVIDIA 最新 GR00T N1.7 通用人形具身基础模型（HuggingFace 官方仓库），自动绑定双足人形示教台",
+                sourceKind: .huggingFace,
+                repoType: .hfModel,
+                repoID: "nvidia/GR00T-N1.7-3B",
+                branch: "main",
+                dofHint: "GR00T N1.7",
+                estimatedSizeMB: 2.8,
+                tags: ["nvidia", "groot", "n1.7", "humanoid", "huggingface"]
+            ),
+            HubRobotEntry(
+                id: "nv-groot-n1-6",
+                name: "NVIDIA GR00T N1.6-3B 人形基础模型",
+                organization: "NVIDIA · GR00T",
+                category: "人形 / 移动操作",
+                summary: "NVIDIA GR00T N1.6 开源人形 VLA 模型（nvidia/GR00T-N1.6-3B），一键加载全身关节 3D 孪生",
+                sourceKind: .huggingFace,
+                repoType: .hfModel,
+                repoID: "nvidia/GR00T-N1.6-3B",
+                branch: "main",
+                dofHint: "GR00T N1.6",
+                estimatedSizeMB: 2.8,
+                tags: ["nvidia", "groot", "n1.6", "humanoid", "huggingface"]
+            ),
+            HubRobotEntry(
+                id: "nv-physicalai-vomp",
+                name: "NVIDIA PhysicalAI PhysicalAssets VoMP",
+                organization: "NVIDIA · PhysicalAI",
+                category: "工业与协作机械臂",
+                summary: "HuggingFace nvidia/PhysicalAI-Robotics-PhysicalAssets-VoMP 物理资产与操作集，关联 Franka 7 轴协作臂控制",
+                sourceKind: .huggingFace,
+                repoType: .hfDataset,
+                repoID: "nvidia/PhysicalAI-Robotics-PhysicalAssets-VoMP",
+                branch: "main",
+                dofHint: "NVIDIA Assets",
+                estimatedSizeMB: 2.5,
+                tags: ["nvidia", "physicalai", "vomp", "arm", "franka"]
+            ),
+            HubRobotEntry(
+                id: "nv-physicalai-grail",
+                name: "NVIDIA PhysicalAI Locomanipulation GRAIL",
+                organization: "NVIDIA · PhysicalAI",
+                category: "人形 / 移动操作",
+                summary: "NVIDIA 移动操作基准集 nvidia/PhysicalAI-Robotics-Locomanipulation-GRAIL，适配全身移动抓取控制",
+                sourceKind: .huggingFace,
+                repoType: .hfDataset,
+                repoID: "nvidia/PhysicalAI-Robotics-Locomanipulation-GRAIL",
+                branch: "main",
+                dofHint: "Locomanipulation",
+                estimatedSizeMB: 2.8,
+                tags: ["nvidia", "physicalai", "grail", "humanoid", "mobile"]
+            ),
+            HubRobotEntry(
+                id: "nvidia-isaac-dd100",
+                name: "NVIDIA Isaac Sim Clearpath DD100",
+                organization: "NVIDIA · Isaac Sim",
+                category: "载具 / 无人机 / 底盘",
+                summary: "NVIDIA Omniverse Isaac Sim 官方 ROS2 Nav2 差速移动平台 URDF + 网格模型（jsDelivr 直连下载）",
+                sourceKind: .curated,
+                repoType: .github,
+                repoID: "NVIDIA-Omniverse/IsaacSim-ros_workspaces",
+                branch: "main",
+                urdfPath: "jazzy_ws/src/navigation/isaacsim_clearpath_nav2/urdf/dd100.urdf",
+                dofHint: "2WD AMR",
+                estimatedSizeMB: 2.1,
+                tags: ["nvidia", "isaac", "omniverse", "clearpath", "amr", "rover"]
+            )
+        ]
+
+        // Pair with the Isaac Sim / Isaac Lab official benchmark robots from robot-descriptions (real URDF + STL!)
+        let isaacLabIDs: Set<String> = [
+            "rd-panda", "rd-iiwa7", "rd-iiwa14", "rd-yumi", "rd-baxter", "rd-gen2",
+            "rd-anymal-b", "rd-anymal-c", "rd-anymal-d",
+            "rd-go1", "rd-go2", "rd-a1", "rd-b2", "rd-h1", "rd-g1", "rd-z1",
+            "rd-cassie", "rd-gr1", "rd-booster-t1", "rd-atlas-v4", "rd-talos", "rd-tiago",
+            "rd-allegro-hand", "rd-leap-hand-v1", "rd-ability-hand",
+            "rd-fetch", "rd-stretch", "rd-pr2", "rd-cf2", "rd-skydio-x2"
+        ]
+        let isaacURDFs = loadRobotDescriptionsRegistry().filter { isaacLabIDs.contains($0.id) }
+        return physicalAI + isaacURDFs
+    }
 
     public static func entries() -> [HubRobotEntry] {
         [

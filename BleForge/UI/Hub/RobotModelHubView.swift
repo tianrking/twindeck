@@ -16,11 +16,23 @@ public struct RobotModelHubView: View {
         self.onOpenWorkbench = onOpenWorkbench
     }
 
+    private var activeCategories: [String] {
+        switch selectedProvider {
+        case .featured: return HubFeaturedCatalog.categories
+        case .nvidiaIsaac, .robotDescriptions: return HubFeaturedCatalog.registryCategories
+        default: return []
+        }
+    }
+
     private var displayedEntries: [HubRobotEntry] {
         let base: [HubRobotEntry]
         switch selectedProvider {
         case .featured:
             base = hub.featuredEntries
+        case .nvidiaIsaac:
+            base = hub.nvidiaIsaacEntries
+        case .robotDescriptions:
+            base = hub.robotDescriptionsEntries
         case .huggingFace:
             base = hub.huggingFaceResults
         case .github:
@@ -31,11 +43,12 @@ public struct RobotModelHubView: View {
             base = hub.customEntries
         }
 
+        let isLocalFilterable = (selectedProvider != .huggingFace && selectedProvider != .github)
         return base.filter { entry in
-            if selectedProvider == .featured && selectedCategory != "全部" && entry.category != selectedCategory {
+            if !activeCategories.isEmpty && selectedCategory != "全部" && entry.category != selectedCategory {
                 return false
             }
-            if selectedProvider == .featured || selectedProvider == .downloaded || selectedProvider == .custom {
+            if isLocalFilterable {
                 let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 if !q.isEmpty {
                     let match = entry.name.lowercased().contains(q)
@@ -57,12 +70,15 @@ public struct RobotModelHubView: View {
                     offlineCacheBanner
                     providerPickerBar
 
-                    if selectedProvider == .featured {
+                    if selectedProvider == .nvidiaIsaac {
+                        nvidiaIsaacNoticeBanner
+                        categoryFilterBar
+                    } else if selectedProvider == .featured || selectedProvider == .robotDescriptions {
                         categoryFilterBar
                     } else if selectedProvider == .huggingFace {
                         quickOnlineSearchChips(
-                            title: "HuggingFace 社区直搜（支持数千开源具身模型/数据集）",
-                            chips: ["lerobot", "nvidia", "GR00T", "urdf", "so101", "unitree", "aloha", "franka"]
+                            title: "HuggingFace 社区直搜（自动容灾 huggingface.co ↔ hf-mirror.com）",
+                            chips: ["PhysicalAI-Robotics", "nvidia", "lerobot", "GR00T", "urdf", "so101", "unitree", "aloha"]
                         ) { q in
                             searchText = q
                             Task { await hub.searchHuggingFace(query: q) }
@@ -126,8 +142,9 @@ public struct RobotModelHubView: View {
                 triggerOnlineSearchIfNeeded()
             }
             .onChange(of: selectedProvider) { _, newVal in
+                selectedCategory = "全部"
                 if newVal == .huggingFace && hub.huggingFaceResults.isEmpty {
-                    Task { await hub.searchHuggingFace(query: searchText.isEmpty ? "lerobot" : searchText) }
+                    Task { await hub.searchHuggingFace(query: searchText.isEmpty ? "PhysicalAI-Robotics" : searchText) }
                 } else if newVal == .github && hub.githubResults.isEmpty {
                     Task { await hub.searchGitHubURDF(query: searchText.isEmpty ? "robot" : searchText) }
                 }
@@ -221,7 +238,19 @@ public struct RobotModelHubView: View {
                                 .font(.caption2)
                             Text(p.rawValue)
                                 .font(.caption.weight(.semibold))
-                            if p == .downloaded {
+                            if p == .robotDescriptions {
+                                Text("\(hub.robotDescriptionsEntries.count)")
+                                    .font(.caption2.monospacedDigit().weight(.bold))
+                                    .padding(.horizontal, 5)
+                                    .background(active ? Color.white.opacity(0.25) : ForgeTheme.accent.opacity(0.18))
+                                    .clipShape(Capsule())
+                            } else if p == .nvidiaIsaac {
+                                Text("\(hub.nvidiaIsaacEntries.count)")
+                                    .font(.caption2.monospacedDigit().weight(.bold))
+                                    .padding(.horizontal, 5)
+                                    .background(active ? Color.white.opacity(0.25) : Color(hex: "#76B900").opacity(0.22))
+                                    .clipShape(Capsule())
+                            } else if p == .downloaded {
                                 let cnt = hub.downloadedEntries().count
                                 if cnt > 0 {
                                     Text("\(cnt)")
@@ -248,10 +277,26 @@ public struct RobotModelHubView: View {
         }
     }
 
+    private var nvidiaIsaacNoticeBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "cpu.fill")
+                .foregroundStyle(Color(hex: "#76B900"))
+                .padding(.top, 2)
+            Text("NVIDIA Isaac Sim 原包多为 OpenUSD (.usd)，此处已将 Isaac Lab / PhysicalAI 全部标杆机器人映射为官方开源 URDF + STL/OBJ，点下载即可离线 3D 控制。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(hex: "#76B900").opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
     private var categoryFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(HubFeaturedCatalog.categories, id: \.self) { cat in
+                ForEach(activeCategories, id: \.self) { cat in
                     let active = selectedCategory == cat
                     Button {
                         selectedCategory = cat
@@ -494,6 +539,8 @@ public struct RobotModelHubView: View {
     private func iconForProvider(_ p: HubSearchProvider) -> String {
         switch p {
         case .featured: return "star.fill"
+        case .nvidiaIsaac: return "cpu.fill"
+        case .robotDescriptions: return "books.vertical.fill"
         case .huggingFace: return "sparkles"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .downloaded: return "arrow.down.circle.fill"
@@ -502,12 +549,11 @@ public struct RobotModelHubView: View {
     }
 
     private func iconForCategory(_ cat: String) -> String {
-        switch cat {
-        case "人形机器人": return "figure.walk"
-        case "四足 / 轮足": return "pawprint.fill"
-        case "移动底盘 / 载具": return "car.fill"
-        default: return "wrench.and.screwdriver.fill"
-        }
+        if cat.contains("灵巧手") || cat.contains("夹爪") { return "hand.raised.fingers.spread.fill" }
+        if cat.contains("人形") || cat.contains("移动操作") { return "figure.walk" }
+        if cat.contains("四足") || cat.contains("足式") { return "pawprint.fill" }
+        if cat.contains("载具") || cat.contains("无人机") || cat.contains("底盘") { return "airplane.circle.fill" }
+        return "wrench.and.screwdriver.fill"
     }
 
     private func badgeColor(for entry: HubRobotEntry) -> Color {
