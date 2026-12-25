@@ -36,7 +36,9 @@ public final class AppCoordinator: ObservableObject {
     @Published public var lanPort: UInt16 = 8765
     @Published public var lanURLText: String = "未启动"
     @Published public var wsClientCount: Int = 0
-    @Published public var wsBridgeEnabled: Bool = true
+    @Published public var wsBridgeEnabled: Bool = AppPreferences.shared.wsBridgeEnabled {
+        didSet { AppPreferences.shared.wsBridgeEnabled = wsBridgeEnabled }
+    }
     public var wsURLText: String {
         guard lanRunning else { return "服务未启动" }
         return lanURLText.replacingOccurrences(of: "http://", with: "ws://") + "/api/v1/ws"
@@ -63,7 +65,9 @@ public final class AppCoordinator: ObservableObject {
 
     // Channel 2: Hardware BLE Self-Describing State
     @Published public var selfDescribingProgress: SelfDescribingProgress = .idle
-    @Published public var autoFetchSelfDescribing: Bool = true
+    @Published public var autoFetchSelfDescribing: Bool = AppPreferences.shared.autoFetchSelfDescribing {
+        didSet { AppPreferences.shared.autoFetchSelfDescribing = autoFetchSelfDescribing }
+    }
     public var connectedSupportsSelfDescribing: Bool {
         discoveredServices.contains { $0.uuid == BleForgeUUIDs.selfDescribingService }
     }
@@ -272,6 +276,15 @@ public final class AppCoordinator: ObservableObject {
         if activePackage.manifest.id == package.manifest.id, let fallback = profiles.first {
             _ = applyHotReload(fallback, silentBanner: true, persist: false)
         }
+    }
+
+    public func clearHubDownloadedCache() -> Int {
+        let targets = profiles.filter { $0.manifest.id.hasPrefix("eu.w0x7ce.hub.") }
+        for pkg in targets {
+            deleteProfile(pkg)
+        }
+        RobotModelHub.shared.syncOfflineStates(from: profiles)
+        return targets.count
     }
 
     private func bindChannel3Callbacks() {
@@ -685,7 +698,7 @@ public final class AppCoordinator: ObservableObject {
 
         if sendRC && connectionState.isConnected {
             let last = lastJointBLESendAt["__vehicle_rc"] ?? .distantPast
-            if now.timeIntervalSince(last) >= 0.05 {
+            if now.timeIntervalSince(last) >= AppPreferences.shared.bleCommandMinInterval {
                 lastJointBLESendAt["__vehicle_rc"] = now
                 let pitchNorm = max(-1.0, min(1.0, (telemetryValues["pitch"]?.doubleValue ?? 0) / 30.0))
                 let rollNorm = max(-1.0, min(1.0, (telemetryValues["roll"]?.doubleValue ?? 0) / 30.0))
@@ -786,10 +799,10 @@ public final class AppCoordinator: ObservableObject {
             telemetryValues[bk] = .double(displayAngle)
         }
 
-        // Throttle BLE packet transmission to ~20Hz while always sending final release frame
+        // Throttle BLE packet transmission using global preference (10/20/30 Hz) while always sending final release frame
         let now = Date()
         let last = lastJointBLESendAt[id] ?? .distantPast
-        if forceSend || now.timeIntervalSince(last) >= 0.05 {
+        if forceSend || now.timeIntervalSince(last) >= AppPreferences.shared.bleCommandMinInterval {
             lastJointBLESendAt[id] = now
             let synthetic = WidgetSpec(id: "live_joint_\(id)", type: .jointGroup, title: id, action: action, target: target)
             triggerWidget(synthetic, value: .object(["joint": .string(id), "value": .double(hardwareAngle ?? displayAngle)]))

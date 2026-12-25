@@ -18,16 +18,19 @@ public struct ChannelSettingsSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
-                Section("通道 1A：局域网实时热重载 (HTTP + Bonjour)") {
-                    Toggle("启用局域网监听", isOn: Binding(
+                Section("通道 1A：局域网实时热重载 & 双向 WS 网关") {
+                    Toggle("启用局域网监听 (HTTP + Bonjour)", isOn: Binding(
                         get: { coordinator.lanRunning },
                         set: { enabled in
                             enabled ? coordinator.startLANServer() : coordinator.stopLANServer()
                         }
                     ))
-                    LabeledContent("接收地址", value: coordinator.lanURLText)
+                    Toggle("启用双向 WebSocket BLE 透传网关", isOn: $coordinator.wsBridgeEnabled)
+                    LabeledContent("HTTP 热重载", value: coordinator.lanURLText)
                         .font(.caption.monospaced())
-                    Text("PC 端运行 `bleforge push ./panel` 或 `bleforge watch ./panel` 即可毫秒级热刷新，且不断开 BLE 连接。")
+                    LabeledContent("WS 透传网关", value: coordinator.wsURLText)
+                        .font(.caption.monospaced())
+                    Text("PC 端运行 `twindeck push ./panel`、`twindeck watch ./panel` 或 `twindeck bridge` 即可实时热重载与双向 BLE 透传。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -25,19 +25,27 @@ public enum ForgeTheme {
 }
 
 public enum ForgeHaptics {
+    private static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: "eu.w0x7ce.twindeck.pref.haptics") as? Bool ?? true
+    }
+
     public static func light() {
+        guard isEnabled else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     public static func medium() {
+        guard isEnabled else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     public static func heavy() {
+        guard isEnabled else { return }
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
     }
 
     public static func notify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        guard isEnabled else { return }
         UINotificationFeedbackGenerator().notificationOccurred(type)
     }
 }

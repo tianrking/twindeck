@@ -119,9 +119,7 @@ public final class RobotModelHub: ObservableObject {
         defer { isSearchingOnline = false }
 
         let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
-        let hosts = preferredHFBase == "https://hf-mirror.com"
-            ? ["https://hf-mirror.com", "https://huggingface.co"]
-            : ["https://huggingface.co", "https://hf-mirror.com"]
+        let hosts = orderedHFHosts()
 
         var parsed: [HubRobotEntry] = []
         var lastErr: Error?
@@ -478,9 +476,7 @@ public final class RobotModelHub: ObservableObject {
     private func downloadFromHuggingFace(_ entry: HubRobotEntry) async throws -> ProfilePackage {
         downloadStates[entry.id] = .downloading(progress: 0.14, stage: "检索 HuggingFace 仓库文件…")
         let apiKind = (entry.repoType == .hfDataset) ? "datasets" : "models"
-        let hosts = preferredHFBase == "https://hf-mirror.com"
-            ? ["https://hf-mirror.com", "https://huggingface.co"]
-            : ["https://huggingface.co", "https://hf-mirror.com"]
+        let hosts = orderedHFHosts()
 
         var hfPaths: [String] = []
         var activeHost = preferredHFBase
@@ -914,8 +910,29 @@ public final class RobotModelHub: ObservableObject {
 
     // MARK: - Network Helpers (Multi-Mirror Failover)
 
+    private func orderedHFHosts() -> [String] {
+        switch AppPreferences.shared.hubMirrorPolicy {
+        case .chinaAccelerated:
+            return ["https://hf-mirror.com", "https://huggingface.co"]
+        case .globalDirect:
+            return ["https://huggingface.co", "https://hf-mirror.com"]
+        case .auto:
+            return preferredHFBase == "https://hf-mirror.com"
+                ? ["https://hf-mirror.com", "https://huggingface.co"]
+                : ["https://huggingface.co", "https://hf-mirror.com"]
+        }
+    }
+
     private nonisolated static func githubMirrorURLs(repoID: String, branch: String, path: String) -> [String] {
         let encoded = encodePathStatic(path)
+        let rawPolicy = UserDefaults.standard.string(forKey: AppPreferences.Keys.mirrorPolicy) ?? "auto"
+        if rawPolicy == HubMirrorPolicy.globalDirect.rawValue {
+            return [
+                "https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encoded)",
+                "https://cdn.jsdelivr.net/gh/\(repoID)@\(branch)/\(encoded)",
+                "https://ghfast.top/https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encoded)"
+            ]
+        }
         return [
             "https://cdn.jsdelivr.net/gh/\(repoID)@\(branch)/\(encoded)",
             "https://raw.githubusercontent.com/\(repoID)/\(branch)/\(encoded)",

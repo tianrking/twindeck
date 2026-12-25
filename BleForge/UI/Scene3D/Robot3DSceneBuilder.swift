@@ -207,6 +207,10 @@ public final class Robot3DSceneRig {
         cameraNode.look(at: defaultCameraTarget)
     }
 
+    public func setFloorGridVisible(_ visible: Bool) {
+        floorNode?.isHidden = !visible
+    }
+
     private func buildGridFloor() -> SCNNode {
         let plane = SCNPlane(width: 2.2, height: 2.2)
         let mat = SCNMaterial()

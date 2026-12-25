@@ -4,6 +4,7 @@ public struct DevicesAndChannelsView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showChannelSheet = false
+    @State private var showGlobalSettings = false
 
     public var body: some View {
         NavigationStack {
@@ -237,7 +238,17 @@ public struct DevicesAndChannelsView: View {
             .sheet(isPresented: $showChannelSheet) {
                 ChannelSettingsSheet(coordinator: coordinator)
             }
+            .sheet(isPresented: $showGlobalSettings) {
+                SettingsAndGuideSheet(coordinator: coordinator)
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showGlobalSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(coordinator.isScanning ? "停止扫描" : "扫描") {
                         coordinator.isScanning ? coordinator.stopScan() : coordinator.startScan()

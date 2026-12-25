@@ -4,13 +4,19 @@ public struct SettingsAndGuideSheet: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
     @ObservedObject private var store = StoreManager.shared
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var hub = RobotModelHub.shared
     @Environment(\.dismiss) private var dismiss
+
     @State private var copiedCommand: String?
     @State private var showPaywall = false
+    @State private var showChannelSheet = false
+    @State private var cacheNotice: String?
 
     public var body: some View {
         NavigationStack {
             List {
+                // 1. TwinDeck Pro Membership Card
                 Section {
                     Button {
                         showPaywall = true
@@ -19,8 +25,8 @@ public struct SettingsAndGuideSheet: View {
                             Image("TwinDeckLogo")
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 44, height: 44)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .frame(width: 46, height: 46)
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(store.isPro ? L10n.t("settings.pro_active") : L10n.t("settings.pro_banner_title"))
@@ -45,34 +51,99 @@ public struct SettingsAndGuideSheet: View {
                     }
                 }
 
-                Section(L10n.t("lang.title")) {
+                // 2. Global Appearance, Language & Ergonomics
+                Section("外观与通用") {
                     Picker(L10n.t("lang.title"), selection: $l10n.selectedLanguage) {
                         ForEach(AppLanguage.allCases) { lang in
                             Text(lang.nativeDisplayName).tag(lang)
                         }
                     }
                     .pickerStyle(.navigationLink)
+
+                    Picker("外观主题", selection: $prefs.appearanceMode) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+
+                    Toggle("触觉反馈 (Haptics)", isOn: $prefs.hapticsEnabled)
+                    Toggle("调试期间屏幕常亮", isOn: $prefs.keepScreenAwake)
                 }
 
-                Section(L10n.t("settings.cli_section")) {
-                    commandRow(
-                        title: "PC 保存即热重载配置到本机",
-                        cmd: "bleforge watch ./samples/robot-chassis-lua --target \(coordinator.lanURLText)"
-                    )
-                    commandRow(
-                        title: "PC 双向 WebSocket 透传桥接（发指令 + 收原始 BLE）",
-                        cmd: "bleforge bridge --target \(coordinator.wsURLText)"
-                    )
-                    commandRow(
-                        title: "生成硬件 BLE 自描述 C 头文件 (通道 2)",
-                        cmd: "bleforge firmware-header ./samples/robot-chassis-lua -o bleforge_profile.h"
-                    )
+                // 3. 3D Digital Twin & Hardware Control Cadence
+                Section("3D 数字孪生与发包频率") {
+                    Toggle("工作台默认显示 3D 视口", isOn: $prefs.show3DByDefault)
+                    Toggle("显示 3D 地面参考网格", isOn: $prefs.show3DFloorGrid)
+                    Picker("实时拖动 BLE 发包频率", selection: $prefs.bleCommandRateHz) {
+                        Text("10 Hz (省电稳定)").tag(10)
+                        Text("20 Hz (推荐平衡)").tag(20)
+                        Text("30 Hz (高速响应)").tag(30)
+                    }
                 }
 
+                // 4. BLE, Hot-Reload Channels & Model Hub Mirror
+                Section("蓝牙、热重载通道与网络镜像") {
+                    Button {
+                        showChannelSheet = true
+                    } label: {
+                        HStack {
+                            Label("配置通道 1 (LAN / Relay / MQTT)", systemImage: "slider.horizontal.3")
+                            Spacer()
+                            Text(coordinator.lanRunning ? "LAN 在线" : "已暂停")
+                                .font(.caption2)
+                                .foregroundStyle(coordinator.lanRunning ? ForgeTheme.success : .secondary)
+                        }
+                    }
+
+                    Toggle("启用双向 WebSocket BLE 透传网关", isOn: $coordinator.wsBridgeEnabled)
+                    Toggle("连上硬件自动拉取 BLE 自描述面板", isOn: $coordinator.autoFetchSelfDescribing)
+
+                    Picker("社区模型下载镜像策略", selection: $prefs.hubMirrorPolicy) {
+                        ForEach(HubMirrorPolicy.allCases) { p in
+                            Text(p.displayName).tag(p)
+                        }
+                    }
+                }
+
+                // 5. Offline Storage & Cache Management
+                Section("离线缓存与数据管理") {
+                    let hubModels = coordinator.profiles.filter { $0.manifest.id.hasPrefix("eu.w0x7ce.hub.") }.count
+                    let bytes = hub.totalOfflineBytes()
+                    LabeledContent("已下载社区模型", value: "\(hubModels) 款 · \(formatBytes(bytes))")
+                    LabeledContent("当前抓包缓冲", value: "\(coordinator.packetRecords.count) 帧")
+
+                    if hubModels > 0 {
+                        Button("清空已下载的社区模型缓存", role: .destructive) {
+                            let removed = coordinator.clearHubDownloadedCache()
+                            cacheNotice = "已释放 \(removed) 款社区模型离线缓存"
+                            ForgeHaptics.medium()
+                        }
+                    }
+
+                    Button("清空抓包记录与波形缓存") {
+                        coordinator.clearPacketRecords()
+                        coordinator.clearCharts()
+                        cacheNotice = "已清空实时抓包与波形缓存"
+                        ForgeHaptics.light()
+                    }
+
+                    Button("恢复全局默认设置") {
+                        prefs.resetToDefaults()
+                        coordinator.wsBridgeEnabled = prefs.wsBridgeEnabled
+                        coordinator.autoFetchSelfDescribing = prefs.autoFetchSelfDescribing
+                        cacheNotice = "已恢复全部默认偏好设置"
+                        ForgeHaptics.light()
+                    }
+
+                    if let cacheNotice {
+                        Text(cacheNotice)
+                            .font(.caption2)
+                            .foregroundStyle(ForgeTheme.success)
+                    }
+                }
+
+                // 6. Built-in Simulators & PC CLI Quick Commands
                 Section(L10n.t("settings.sim_section")) {
-                    Text("无需外接开发板即可完整验证 Lua 5.4 / JS 编解码、12 套官方 STL 3D 数字孪生与运动学、多通道实时波形、硬件 BLE 自描述加载与 PC WebSocket 透传网关。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     Button {
                         coordinator.switchTransportMode(to: .mock)
                         coordinator.connect(device: BLEDeviceSummary(
@@ -113,16 +184,32 @@ public struct SettingsAndGuideSheet: View {
                         ForgeHaptics.notify(.success)
                         dismiss()
                     } label: {
-                        Label("一键连接虚拟机器人 (验证通道 2 自描述加载)", systemImage: "cpu.fill")
+                        Label("一键连接虚拟机器人 (通道 2 自描述)", systemImage: "cpu.fill")
                     }
                 }
 
+                Section(L10n.t("settings.cli_section")) {
+                    commandRow(
+                        title: "PC 保存即热重载 URDF / STL / Lua 到本机",
+                        cmd: "twindeck watch ./samples/custom-urdf-robot --target \(coordinator.lanURLText)"
+                    )
+                    commandRow(
+                        title: "PC 双向 WebSocket 透传桥接（发指令 + 收原始 BLE）",
+                        cmd: "twindeck bridge --target \(coordinator.wsURLText)"
+                    )
+                    commandRow(
+                        title: "生成硬件 BLE 自描述 C 头文件 (通道 2)",
+                        cmd: "twindeck firmware-header ./samples/robot-chassis-lua -o bleforge_profile.h"
+                    )
+                }
+
+                // 7. Compliance & About TwinDeck
                 Section(L10n.t("settings.compliance_section")) {
-                    LabeledContent("定位", value: "本地 BLE 硬件开发者调试工具")
+                    LabeledContent("产品定位", value: "本地 3D 数字孪生 & BLE 硬件工作台")
                     LabeledContent("脚本沙盒", value: "Lua 5.4 / JS 仅限本地纯数据编解码")
-                    LabeledContent("网络边界", value: "仅连接用户主动配置的局域网/中继/MQTT")
+                    LabeledContent("网络边界", value: "仅连接用户主动配置的局域网/中继/模型源")
                     LabeledContent("隐私保护", value: "零数据上报、零账号强制登录")
-                    Text("BleForge 严格遵循本地开发者工具规范：不提供远程应用/脚本市场，Lua 沙盒已禁用 os/io/loadfile/dofile 并启用指令上限保护，所有 UI 均由声明式 JSON 驱动原生 SwiftUI 组件渲染。")
+                    Text("TwinDeck 严格遵循本地开发者工具规范：Lua 沙盒已禁用 os/io/loadfile/dofile 并启用指令上限保护，社区模型仅下载纯几何 URDF/STL/OBJ 资产并由本地安全协议脚本驱动。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -152,10 +239,16 @@ public struct SettingsAndGuideSheet: View {
             .sheet(isPresented: $showPaywall) {
                 ProPaywallSheet()
             }
+            .sheet(isPresented: $showChannelSheet) {
+                ChannelSettingsSheet(coordinator: coordinator)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("settings.done")) { dismiss() }
                 }
+            }
+            .onAppear {
+                hub.syncOfflineStates(from: coordinator.profiles)
             }
         }
     }
@@ -182,5 +275,12 @@ public struct SettingsAndGuideSheet: View {
                     .lineLimit(2)
             }
         }
+    }
+
+    private func formatBytes(_ bytes: Int) -> String {
+        if bytes >= 1024 * 1024 {
+            return String(format: "%.1f MB", Double(bytes) / (1024.0 * 1024.0))
+        }
+        return "\(max(0, bytes / 1024)) KB"
     }
 }

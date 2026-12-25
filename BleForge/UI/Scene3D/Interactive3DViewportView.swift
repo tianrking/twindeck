@@ -22,6 +22,7 @@ public enum Scene3DInteractionMode: String, CaseIterable, Identifiable {
 public struct Interactive3DViewportView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
+    @ObservedObject private var prefs = AppPreferences.shared
     let modelType: Model3DType
     let customRig: CustomRigSpec?
     let assets: [String: Data]
@@ -659,6 +660,7 @@ public struct Interactive3DViewportView: View {
                 selectedJointID: selectedJointID,
                 lockedJointIDs: lockedJointIDs,
                 resetCameraToken: resetCameraToken,
+                showFloorGrid: prefs.show3DFloorGrid,
                 onSelectJoint: { jID in
                     withAnimation(.easeInOut(duration: 0.16)) {
                         selectedJointID = jID
@@ -864,6 +866,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let selectedJointID: String?
     let lockedJointIDs: Set<String>
     let resetCameraToken: Int
+    let showFloorGrid: Bool
     let onSelectJoint: (String) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Bool) -> Void
@@ -917,6 +920,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         uiView.allowsCameraControl = allowOrbit
         coord.panRecognizer?.isEnabled = !allowOrbit
 
+        coord.rig?.setFloorGridVisible(showFloorGrid)
         coord.rig?.applyTelemetryAndJoints(
             jointAngles: jointAngles,
             telemetry: telemetry,

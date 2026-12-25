@@ -3,6 +3,7 @@ import SwiftUI
 public struct RootTabView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
+    @ObservedObject private var prefs = AppPreferences.shared
     @State private var selectedTab: Int = 0
 
     public var body: some View {
@@ -35,5 +36,6 @@ public struct RootTabView: View {
         }
         .tint(ForgeTheme.accent)
         .environment(\.locale, l10n.effectiveLocale)
+        .preferredColorScheme(prefs.preferredColorScheme)
     }
 }
