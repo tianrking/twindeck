@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "eu.w0x7ce.sample.sensor-hub-js",
+  "name": "环境传感器节点 (JS 热推示例)",
+  "version": "1.0.0",
+  "description": "JavaScriptCore 编解码示例配置",
+  "runtime": "js",
+  "deviceFilter": {
+    "namePrefixes": ["BF-EnvSensor"],
+    "serviceUUIDs": ["BF000200-7CE0-4B1E-8F00-000000000001"]
+  },
+  "gatt": {
+    "tx": {
+      "service": "BF000200-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000201-7CE0-4B1E-8F00-000000000001",
+      "writeType": "withResponse"
+    },
+    "rx": {
+      "service": "BF000200-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000202-7CE0-4B1E-8F00-000000000001",
+      "notify": true
+    }
+  },
+  "pages": [
+    {
+      "id": "env",
+      "title": "环境监测",
+      "widgets": [
+        { "id": "val_temp", "type": "value", "title": "温度", "bindKey": "temp", "unit": "°C", "precision": 1 },
+        { "id": "val_hum", "type": "value", "title": "湿度", "bindKey": "humidity", "unit": "%", "precision": 1 },
+        { "id": "tgl_led", "type": "toggle", "title": "板载 LED", "span": 2, "action": "set_led", "target": "tx", "bindKey": "led" },
+        {
+          "id": "cht_env",
+          "type": "chart",
+          "title": "温湿度曲线",
+          "span": 2,
+          "maxPoints": 60,
+          "channels": [
+            { "key": "temp", "label": "温度", "color": "#FB7185" },
+            { "key": "humidity", "label": "湿度", "color": "#34D399" }
+          ]
+        }
+      ]
+    }
+  ]
+}

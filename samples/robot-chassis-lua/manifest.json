@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "id": "eu.w0x7ce.sample.robot-chassis-lua",
+  "name": "机器人底盘调试台 (PC 热推示例)",
+  "version": "1.1.0",
+  "description": "可通过 bleforge push / watch / relay / mqtt / firmware-header 任意通道加载",
+  "runtime": "lua",
+  "deviceFilter": {
+    "namePrefixes": ["BF-Robot", "ESP32-Bot"],
+    "serviceUUIDs": ["BF000100-7CE0-4B1E-8F00-000000000001"]
+  },
+  "gatt": {
+    "tx": {
+      "service": "BF000100-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000101-7CE0-4B1E-8F00-000000000001",
+      "writeType": "withoutResponse"
+    },
+    "rx": {
+      "service": "BF000100-7CE0-4B1E-8F00-000000000001",
+      "characteristic": "BF000102-7CE0-4B1E-8F00-000000000001",
+      "notify": true
+    }
+  },
+  "pages": [
+    {
+      "id": "control",
+      "title": "底盘遥控",
+      "icon": "gamecontroller.fill",
+      "widgets": [
+        { "id": "st_armed", "type": "status", "title": "电机状态", "bindKey": "armed", "trueLabel": "已使能", "falseLabel": "安全锁定" },
+        { "id": "val_batt", "type": "value", "title": "电池电压", "bindKey": "battery", "unit": "V", "precision": 2 },
+        { "id": "tgl_arm", "type": "toggle", "title": "使能开关", "span": 2, "action": "set_armed", "target": "tx", "bindKey": "armed" },
+        { "id": "dpad_main", "type": "dpad", "title": "运动方向", "span": 2, "action": "drive", "target": "tx" },
+        { "id": "sld_spd", "type": "slider", "title": "目标速度", "span": 2, "action": "set_speed", "target": "tx", "bindKey": "targetSpeed", "min": 0, "max": 150, "step": 5, "defaultValue": 50, "unit": "cm/s" },
+        { "id": "btn_calib", "type": "button", "title": "校准 IMU", "icon": "gyroscope", "action": "calibrate_imu", "target": "tx", "style": "primary" },
+        { "id": "btn_estop", "type": "button", "title": "急停", "icon": "exclamationmark.octagon.fill", "action": "estop", "target": "tx", "style": "danger" }
+      ]
+    },
+    {
+      "id": "telemetry",
+      "title": "遥测波形",
+      "icon": "waveform.path.ecg",
+      "widgets": [
+        { "id": "val_pitch", "type": "value", "title": "Pitch", "bindKey": "pitch", "unit": "°", "precision": 2 },
+        { "id": "val_roll", "type": "value", "title": "Roll", "bindKey": "roll", "unit": "°", "precision": 2 },
+        {
+          "id": "cht_imu",
+          "type": "chart",
+          "title": "IMU 姿态波形",
+          "span": 2,
+          "unit": "°",
+          "maxPoints": 80,
+          "channels": [
+            { "key": "pitch", "label": "Pitch", "color": "#38BDF8" },
+            { "key": "roll", "label": "Roll", "color": "#F59E0B" }
+          ]
+        },
+        { "id": "log_main", "type": "console", "title": "收发日志", "span": 2, "maxLines": 100 }
+      ]
+    }
+  ]
+}
