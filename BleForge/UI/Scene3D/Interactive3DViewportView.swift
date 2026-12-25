@@ -77,13 +77,23 @@ public struct Interactive3DViewportView: View {
                 }
             }
         }
-        .onAppear { seedInitialAngles() }
+        .onAppear {
+            if isVehicleModel {
+                interactionMode = .dragVehicle
+            }
+            seedInitialAngles()
+        }
         .onChange(of: coordinator.activePackage.manifest.id) { _, _ in
             lockedJointIDs.removeAll()
             tuningMap.removeAll()
-            selectedJointID = jointSpecs.first?.id
-            if !availableModes.contains(interactionMode) {
-                interactionMode = .orbit
+            if isVehicleModel {
+                selectedJointID = nil
+                interactionMode = .dragVehicle
+            } else {
+                selectedJointID = jointSpecs.first?.id
+                if !availableModes.contains(interactionMode) {
+                    interactionMode = .orbit
+                }
             }
             seedInitialAngles()
         }

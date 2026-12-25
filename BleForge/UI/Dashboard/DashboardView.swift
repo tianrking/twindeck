@@ -148,16 +148,17 @@ public struct DashboardView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 } else {
-                    Button(coordinator.transportMode == .mock ? "快连虚拟机器人" : "体验虚拟机器人") {
+                    let quickTarget = recommendedMockDevice
+                    Button(quickTarget.buttonTitle) {
                         ForgeHaptics.medium()
                         if coordinator.transportMode != .mock {
                             coordinator.switchTransportMode(to: .mock)
                         }
                         coordinator.connect(device: BLEDeviceSummary(
-                            id: MockBLETransport.mockRobotID,
-                            name: "BF-Robot-X1 (虚拟机器人)",
+                            id: quickTarget.id,
+                            name: quickTarget.name,
                             rssi: -42,
-                            supportsSelfDescribing: true,
+                            supportsSelfDescribing: quickTarget.supportsSelfDescribing,
                             isSimulated: true
                         ))
                     }
@@ -177,6 +178,18 @@ public struct DashboardView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder((coordinator.connectionState.isConnected ? ForgeTheme.success : Color.primary).opacity(0.14), lineWidth: 1)
         )
+    }
+
+    private var recommendedMockDevice: (id: UUID, name: String, buttonTitle: String, supportsSelfDescribing: Bool) {
+        let prefix = coordinator.transportMode == .mock ? "快连" : "体验"
+        switch coordinator.activePackage.manifest.model3D {
+        case .multicopter, .fixedWing, .vtol, .helicopter, .rover, .usv, .uuv:
+            return (MockBLETransport.mockPX4ID, "BF-PX4-MAVLink (虚拟飞控)", "\(prefix)虚拟飞控", false)
+        case .arm6, .arm7:
+            return (MockBLETransport.mockArmID, "BF-Arm6DOF-M1 (虚拟机械臂)", "\(prefix)虚拟机械臂", false)
+        default:
+            return (MockBLETransport.mockRobotID, "BF-Robot-X1 (虚拟机器人)", "\(prefix)虚拟机器人", true)
+        }
     }
 
     private var connectionSummaryText: String {

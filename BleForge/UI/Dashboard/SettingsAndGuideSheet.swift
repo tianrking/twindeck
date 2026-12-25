@@ -24,9 +24,37 @@ public struct SettingsAndGuideSheet: View {
                 }
 
                 Section("无物理硬件快速体验（内置仿真）") {
-                    Text("无需外接开发板即可完整验证 Lua 5.4 / JS 编解码、多通道实时波形、硬件 BLE 自描述加载与 PC WebSocket 透传网关。")
+                    Text("无需外接开发板即可完整验证 Lua 5.4 / JS 编解码、12 套官方 STL 3D 数字孪生与运动学、多通道实时波形、硬件 BLE 自描述加载与 PC WebSocket 透传网关。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Button {
+                        coordinator.switchTransportMode(to: .mock)
+                        coordinator.connect(device: BLEDeviceSummary(
+                            id: MockBLETransport.mockPX4ID,
+                            name: "BF-PX4-MAVLink (虚拟飞控)",
+                            rssi: -38,
+                            supportsSelfDescribing: false,
+                            isSimulated: true
+                        ))
+                        ForgeHaptics.notify(.success)
+                        dismiss()
+                    } label: {
+                        Label("一键连接虚拟 PX4 飞控 (MAVLink v2)", systemImage: "airplane.circle.fill")
+                    }
+                    Button {
+                        coordinator.switchTransportMode(to: .mock)
+                        coordinator.connect(device: BLEDeviceSummary(
+                            id: MockBLETransport.mockArmID,
+                            name: "BF-Arm6DOF-M1 (虚拟机械臂)",
+                            rssi: -40,
+                            supportsSelfDescribing: false,
+                            isSimulated: true
+                        ))
+                        ForgeHaptics.notify(.success)
+                        dismiss()
+                    } label: {
+                        Label("一键连接虚拟多轴机械臂 (3D IK 同步)", systemImage: "arm.and.hand")
+                    }
                     Button {
                         coordinator.switchTransportMode(to: .mock)
                         coordinator.connect(device: BLEDeviceSummary(
@@ -39,7 +67,7 @@ public struct SettingsAndGuideSheet: View {
                         ForgeHaptics.notify(.success)
                         dismiss()
                     } label: {
-                        Label("一键连接虚拟机器人并开启实时遥测", systemImage: "cpu.fill")
+                        Label("一键连接虚拟机器人 (验证通道 2 自描述加载)", systemImage: "cpu.fill")
                     }
                 }
 
