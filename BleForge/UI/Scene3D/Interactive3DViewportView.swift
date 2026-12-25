@@ -5,6 +5,7 @@ public enum Scene3DInteractionMode: String, CaseIterable, Identifiable {
     case orbit = "视角"
     case dragJoint = "拖关节"
     case dragIK = "末端 IK"
+    case dragVehicle = "操控载具"
 
     public var id: String { rawValue }
 }
@@ -31,11 +32,23 @@ public struct Interactive3DViewportView: View {
     @State private var quadRollDeg: Double = 0
     @State private var humanoidSquatRatio: Double = 0.15
 
+    private var isVehicleModel: Bool {
+        switch modelType {
+        case .multicopter, .fixedWing, .vtol, .helicopter, .rover, .usv, .uuv:
+            return true
+        default:
+            return false
+        }
+    }
+
     private var supportsArmIK: Bool {
         modelType == .arm6 || modelType == .arm7
     }
 
     private var availableModes: [Scene3DInteractionMode] {
+        if isVehicleModel {
+            return [.orbit, .dragVehicle]
+        }
         if jointSpecs.isEmpty { return [.orbit] }
         return supportsArmIK ? [.orbit, .dragJoint, .dragIK] : [.orbit, .dragJoint]
     }
@@ -56,7 +69,7 @@ public struct Interactive3DViewportView: View {
                     selectedJointInspectorCard(spec: spec)
                 }
 
-                // Morphology-specific kinematic controls (Arm XYZ jog / Quadruped 12-DOF Leg IK / Humanoid Squat)
+                // Morphology-specific kinematic / vehicle simulation controls
                 morphologyKinematicsPanel
 
                 if !jointSpecs.isEmpty {
@@ -69,6 +82,9 @@ public struct Interactive3DViewportView: View {
             lockedJointIDs.removeAll()
             tuningMap.removeAll()
             selectedJointID = jointSpecs.first?.id
+            if !availableModes.contains(interactionMode) {
+                interactionMode = .orbit
+            }
             seedInitialAngles()
         }
         .sheet(isPresented: $showJointParamsSheet) {
@@ -272,7 +288,135 @@ public struct Interactive3DViewportView: View {
             quadrupedIKBar
         } else if modelType == .humanoid {
             humanoidKinematicsBar
+        } else if isVehicleModel {
+            vehicleSimulationPanel
         }
+    }
+
+    private var vehicleSimulationPanel: some View {
+        let pitch = coordinator.telemetryValues["pitch"]?.doubleValue ?? 0
+        let roll = coordinator.telemetryValues["roll"]?.doubleValue ?? 0
+        let yaw = coordinator.telemetryValues["yaw"]?.doubleValue ?? 0
+        let alt = coordinator.telemetryValues["altitude"]?.doubleValue ?? 0
+        let isSurface = (modelType == .rover || modelType == .usv)
+        let isUUV = (modelType == .uuv)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("载具 3D 实时仿真操控（拖动 3D 或下方滑块即时生效）", systemImage: modelType.symbolName)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(ForgeTheme.accent)
+                Spacer()
+                Button("回平") {
+                    ForgeHaptics.light()
+                    coordinator.setVehicleAttitudeLive(pitchDeg: 0, rollDeg: 0, yawDeg: 0, altitudeM: 0, groundspeed: 0, sendRC: true)
+                }
+                .font(.caption2.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: "俯仰 Pitch %+.0f°", pitch))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { max(-45, min(45, pitch)) },
+                            set: { coordinator.setVehicleAttitudeLive(pitchDeg: $0, sendRC: true) }
+                        ),
+                        in: -45...45
+                    )
+                    .tint(ForgeTheme.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: "横滚 Roll %+.0f°", roll))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { max(-45, min(45, roll)) },
+                            set: { coordinator.setVehicleAttitudeLive(rollDeg: $0, sendRC: true) }
+                        ),
+                        in: -45...45
+                    )
+                    .tint(ForgeTheme.warning)
+                }
+            }
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: "航向 Yaw %.0f°", yaw))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { max(0, min(360, yaw)) },
+                            set: { coordinator.setVehicleAttitudeLive(yawDeg: $0, sendRC: false) }
+                        ),
+                        in: 0...360
+                    )
+                    .tint(ForgeTheme.luaBadge)
+                }
+
+                if !isSurface {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(format: isUUV ? "潜深 %.1fm" : "高度 %.1fm", alt))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Slider(
+                            value: Binding(
+                                get: { max(isUUV ? -10 : 0, min(15, alt)) },
+                                set: { coordinator.setVehicleAttitudeLive(altitudeM: $0, sendRC: false) }
+                            ),
+                            in: (isUUV ? -10 : 0)...15
+                        )
+                        .tint(ForgeTheme.success)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        let spd = coordinator.telemetryValues["groundspeed"]?.doubleValue ?? 0
+                        Text(String(format: "航速 %.1f m/s", spd))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Slider(
+                            value: Binding(
+                                get: { max(0, min(10, spd)) },
+                                set: { coordinator.setVehicleAttitudeLive(groundspeed: $0, sendRC: false) }
+                            ),
+                            in: 0...10
+                        )
+                        .tint(ForgeTheme.success)
+                    }
+                }
+            }
+
+            if modelType == .vtol {
+                HStack(spacing: 8) {
+                    Text("VTOL 倾转吊舱:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("MC 悬停 (0°)") {
+                        ForgeHaptics.medium()
+                        coordinator.setVehicleAttitudeLive(vtolState: "MC")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    Button("FW 巡航 (90°)") {
+                        ForgeHaptics.medium()
+                        coordinator.setVehicleAttitudeLive(vtolState: "FW")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ForgeTheme.success)
+                    .controlSize(.mini)
+                }
+            }
+        }
+        .padding(10)
+        .background(ForgeTheme.accent.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var armCartesianIKBar: some View {
@@ -466,6 +610,15 @@ public struct Interactive3DViewportView: View {
                             applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), forceSend: isFinal)
                         }
                     }
+                },
+                onVehicleDragged: { pitchDeg, rollDeg, yawDeg, speed in
+                    coordinator.setVehicleAttitudeLive(
+                        pitchDeg: pitchDeg,
+                        rollDeg: rollDeg,
+                        yawDeg: yawDeg,
+                        groundspeed: speed,
+                        sendRC: true
+                    )
                 }
             )
             .frame(height: height)
@@ -488,7 +641,7 @@ public struct Interactive3DViewportView: View {
     private var hudHintText: String {
         switch interactionMode {
         case .orbit:
-            return jointSpecs.isEmpty ? "官方 STL 3D 模型 · 单指旋转 / 双指缩放" : "点击 3D 任意关节即弹出精密调控面板"
+            return isVehicleModel ? "官方 STL 3D 模型 · 切「操控载具」可直接拖动仿真" : "点击 3D 任意关节即弹出精密调控面板"
         case .dragJoint:
             if let sel = selectedJointID {
                 let locked = lockedJointIDs.contains(sel)
@@ -500,6 +653,13 @@ public struct Interactive3DViewportView: View {
             return lockedJointIDs.isEmpty
                 ? "拖动 3D 画面驱动末端逆运动学 (IK)"
                 : "IK 拖拽中 · 已固定 \(lockedJointIDs.count) 个 🔒 关节"
+        case .dragVehicle:
+            let p = coordinator.telemetryValues["pitch"]?.doubleValue ?? 0
+            let r = coordinator.telemetryValues["roll"]?.doubleValue ?? 0
+            let y = coordinator.telemetryValues["yaw"]?.doubleValue ?? 0
+            return (modelType == .rover || modelType == .usv)
+                ? String(format: "拖动 3D 转向/推进 · HDG %.0f°", y)
+                : String(format: "拖动 3D 控姿 · P %+.0f° R %+.0f°", p, r)
         }
     }
 
@@ -628,6 +788,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let onSelectJoint: (String) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Bool) -> Void
+    let onVehicleDragged: (Double?, Double?, Double?, Double?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -693,6 +854,9 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         private var lastEmitTime: Date = .distantPast
         private var dragStartAngle: Double = 0
         private var dragStartIKTarget: SIMD3<Float> = .zero
+        private var dragStartPitch: Double = 0
+        private var dragStartRoll: Double = 0
+        private var dragStartYaw: Double = 0
 
         init(parent: SceneKitRepresentable) { self.parent = parent }
 
@@ -753,6 +917,27 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                         rig?.setJointAngleImmediate(id: j.id, degrees: Double(j.angleDeg))
                     }
                     parent.onIKSolved(solved, isFinal)
+                }
+            } else if parent.interactionMode == .dragVehicle {
+                let isSurface = (parent.modelType == .rover || parent.modelType == .usv)
+                let alt = parent.telemetry["altitude"]?.doubleValue ?? 0
+                if gesture.state == .began {
+                    dragStartPitch = parent.telemetry["pitch"]?.doubleValue ?? 0
+                    dragStartRoll = parent.telemetry["roll"]?.doubleValue ?? 0
+                    dragStartYaw = parent.telemetry["yaw"]?.doubleValue ?? 0
+                } else if gesture.state == .changed || isFinal {
+                    if isSurface {
+                        let newYaw = dragStartYaw + Double(translation.x) * 0.45
+                        let newSpeed = max(0, min(10, Double(-translation.y) * 0.04))
+                        let pitchTilt = max(-8, min(8, Double(-translation.y) * 0.05))
+                        rig?.setVehiclePoseImmediate(pitchDeg: pitchTilt, rollDeg: 0, yawDeg: newYaw, altitudeM: 0)
+                        parent.onVehicleDragged(pitchTilt, 0, newYaw, isFinal ? 0 : newSpeed)
+                    } else {
+                        let newRoll = max(-45, min(45, dragStartRoll + Double(translation.x) * 0.35))
+                        let newPitch = max(-45, min(45, dragStartPitch - Double(translation.y) * 0.35))
+                        rig?.setVehiclePoseImmediate(pitchDeg: newPitch, rollDeg: newRoll, yawDeg: dragStartYaw, altitudeM: alt)
+                        parent.onVehicleDragged(newPitch, newRoll, nil, nil)
+                    }
                 }
             }
         }

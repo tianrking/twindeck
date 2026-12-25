@@ -129,7 +129,8 @@ public struct VirtualJoystickWidget: View {
 
     private func emitThrottled(force: Bool) {
         let now = Date()
-        if !force && now.timeIntervalSince(lastSendTime) < 0.05 { // 20Hz max
+        let minInterval: TimeInterval = coordinator.connectionState.isConnected ? 0.05 : 0.016
+        if !force && now.timeIntervalSince(lastSendTime) < minInterval {
             return
         }
         lastSendTime = now

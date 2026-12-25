@@ -105,4 +105,50 @@ final class IKAndCustomProfileTests: XCTestCase {
         XCTAssertEqual(tuning.toHardwareAngle(displayAngle: 20.0), -25.0, accuracy: 1e-6)
         XCTAssertEqual(tuning.toHardwareAngle(displayAngle: 120.0), -95.0, accuracy: 1e-6) // clamped to 90 + 5 then inverted
     }
+
+    @MainActor
+    func testVehicle3DSimulationAndOfflineDigitalTwinFeedback() {
+        let coordinator = AppCoordinator()
+        // Activate PX4 VTOL profile
+        let vtol = RoboticsAndPX4Templates.px4VTOLAndTiltrotor()
+        _ = coordinator.applyHotReload(vtol)
+
+        // Direct 3D drag attitude & VTOL state update
+        coordinator.setVehicleAttitudeLive(
+            pitchDeg: 18.5,
+            rollDeg: -22.0,
+            yawDeg: 95.0,
+            altitudeM: 32.0,
+            groundspeed: 14.2,
+            vtolState: "FW",
+            sendRC: false
+        )
+        XCTAssertEqual(coordinator.telemetryValues["pitch"]?.doubleValue ?? 0, 18.5, accuracy: 1e-3)
+        XCTAssertEqual(coordinator.telemetryValues["roll"]?.doubleValue ?? 0, -22.0, accuracy: 1e-3)
+        XCTAssertEqual(coordinator.telemetryValues["yaw"]?.doubleValue ?? 0, 95.0, accuracy: 1e-3)
+        XCTAssertEqual(coordinator.telemetryValues["altitude"]?.doubleValue ?? 0, 32.0, accuracy: 1e-3)
+        XCTAssertEqual(coordinator.telemetryValues["groundspeed"]?.doubleValue ?? 0, 14.2, accuracy: 1e-3)
+        XCTAssertEqual(coordinator.telemetryValues["vtolState"]?.formatted(precision: 0), "FW")
+
+        // Offline joystick & button digital-twin mirroring
+        let takeoffBtn = WidgetSpec(id: "takeoff", type: .button, title: "起飞", action: "px4_takeoff", target: "tx")
+        coordinator.triggerWidget(takeoffBtn, value: .bool(true))
+        XCTAssertEqual(coordinator.telemetryValues["armed"]?.boolValue, true)
+        XCTAssertGreaterThanOrEqual(coordinator.telemetryValues["altitude"]?.doubleValue ?? 0, 5.0)
+
+        let rcRight = WidgetSpec(id: "rc_r", type: .joystick, title: "姿态", action: "rc_right", target: "tx")
+        coordinator.triggerWidget(rcRight, value: .object(["x": .double(0.5), "y": .double(-0.5)]))
+        XCTAssertEqual(coordinator.telemetryValues["roll"]?.doubleValue ?? 0, 14.0, accuracy: 0.1)
+        XCTAssertEqual(coordinator.telemetryValues["pitch"]?.doubleValue ?? 0, -14.0, accuracy: 0.1)
+
+        // Scene3D rig immediate vehicle pose & Husky wheel nodes
+        let vtolRig = Robot3DSceneRig(modelType: .vtol)
+        let baseY = vtolRig.rootBodyNode.position.y
+        vtolRig.setVehiclePoseImmediate(pitchDeg: 12, rollDeg: -15, yawDeg: 45, altitudeM: 20)
+        XCTAssertGreaterThan(vtolRig.rootBodyNode.position.y, baseY)
+        XCTAssertGreaterThan(vtolRig.vtolPodNodes.count, 0)
+
+        let roverRig = Robot3DSceneRig(modelType: .rover)
+        XCTAssertEqual(roverRig.rollingWheelNodes.count, 4)
+    }
 }

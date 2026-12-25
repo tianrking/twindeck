@@ -17,9 +17,11 @@ public final class Robot3DSceneRig {
     public var gripperRightNode: SCNNode?
     public var vtolPodNodes: [SCNNode] = []
     public var spinningRotorNodes: [SCNNode] = []
+    public var rollingWheelNodes: [SCNNode] = []
 
     private var defaultCameraPos = SCNVector3(1.2, 0.9, 1.5)
     private var defaultCameraTarget = SCNVector3(0, 0.4, 0)
+    private var baseRootPosition = SCNVector3(0, 0, 0)
     private var floorNode: SCNNode?
 
     public init(modelType: Model3DType) {
@@ -151,7 +153,8 @@ public final class Robot3DSceneRig {
             }
             let cx = (minV.x + maxV.x) * 0.5
             let cz = (minV.z + maxV.z) * 0.5
-            rootBodyNode.position = SCNVector3(-cx, -minV.y + hoverOffset, -cz)
+            baseRootPosition = SCNVector3(-cx, -minV.y + hoverOffset, -cz)
+            rootBodyNode.position = baseRootPosition
 
             let centerY = span.y * 0.5 + hoverOffset
             let radius = max(0.18, simd_length(span) * 0.52)
@@ -548,6 +551,7 @@ public final class Robot3DSceneRig {
             w.position = SCNVector3(wx, wy, 0.032)
             _ = attachSTL("husky_wheel", to: w, material: tireRubber)
             zUpRoot.addChildNode(w)
+            rollingWheelNodes.append(w)
         }
     }
 
@@ -656,6 +660,26 @@ public final class Robot3DSceneRig {
 
     // MARK: - Zero-Latency 60fps Immediate Pose Updates
 
+    public func setVehiclePoseImmediate(pitchDeg: Double, rollDeg: Double, yawDeg: Double, altitudeM: Double) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.0
+        let pitch = Float(pitchDeg * .pi / 180.0)
+        let roll = Float(rollDeg * .pi / 180.0)
+        let yaw = Float(yawDeg * .pi / 180.0)
+        rootBodyNode.eulerAngles = SCNVector3(pitch, -yaw, -roll)
+        let altDelta: Float
+        switch modelType {
+        case .multicopter, .fixedWing, .vtol, .helicopter:
+            altDelta = min(0.55, max(-0.18, Float(altitudeM) * 0.045))
+        case .uuv:
+            altDelta = min(0.35, max(-0.22, Float(altitudeM) * 0.045))
+        default:
+            altDelta = 0
+        }
+        rootBodyNode.position = SCNVector3(baseRootPosition.x, baseRootPosition.y + altDelta, baseRootPosition.z)
+        SCNTransaction.commit()
+    }
+
     public func setJointAngleImmediate(id: String, degrees: Double) {
         guard let node = jointNodes[id] else { return }
         let rad = Float(degrees * .pi / 180.0)
@@ -709,7 +733,20 @@ public final class Robot3DSceneRig {
             let pitch = Float((telemetry["pitch"]?.doubleValue ?? 0) * .pi / 180.0)
             let roll = Float((telemetry["roll"]?.doubleValue ?? 0) * .pi / 180.0)
             let yaw = Float((telemetry["yaw"]?.doubleValue ?? 0) * .pi / 180.0)
-            rootBodyNode.eulerAngles = SCNVector3(pitch, -yaw * 0.25, -roll)
+            rootBodyNode.eulerAngles = SCNVector3(pitch, -yaw, -roll)
+
+            let alt = Float(telemetry["altitude"]?.doubleValue ?? 0)
+            let altDelta: Float = (modelType == .rover || modelType == .usv) ? 0 : min(0.55, max(-0.22, alt * 0.045))
+            rootBodyNode.position = SCNVector3(baseRootPosition.x, baseRootPosition.y + altDelta, baseRootPosition.z)
+
+            if !rollingWheelNodes.isEmpty {
+                let speed = Float(telemetry["groundspeed"]?.doubleValue ?? 0)
+                if abs(speed) > 0.05 {
+                    for w in rollingWheelNodes {
+                        w.eulerAngles.y += speed * 0.12
+                    }
+                }
+            }
         default:
             break
         }

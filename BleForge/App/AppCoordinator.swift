@@ -578,6 +578,129 @@ public final class AppCoordinator: ObservableObject {
         chartSeries.removeAll()
     }
 
+    public func setVehicleAttitudeLive(
+        pitchDeg: Double? = nil,
+        rollDeg: Double? = nil,
+        yawDeg: Double? = nil,
+        altitudeM: Double? = nil,
+        groundspeed: Double? = nil,
+        vtolState: String? = nil,
+        sendRC: Bool = false
+    ) {
+        let now = Date()
+        if let p = pitchDeg {
+            telemetryValues["pitch"] = .double(p)
+            appendChartSampleImmediate(key: "pitch", value: p, at: now)
+        }
+        if let r = rollDeg {
+            telemetryValues["roll"] = .double(r)
+            appendChartSampleImmediate(key: "roll", value: r, at: now)
+        }
+        if let y = yawDeg {
+            let normY = ((y.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+            telemetryValues["yaw"] = .double(normY)
+        }
+        if let a = altitudeM {
+            telemetryValues["altitude"] = .double(a)
+            appendChartSampleImmediate(key: "altitude", value: a, at: now)
+        }
+        if let gs = groundspeed {
+            telemetryValues["groundspeed"] = .double(gs)
+        }
+        if let vs = vtolState {
+            telemetryValues["vtolState"] = .string(vs)
+            if connectionState.isConnected {
+                let w = WidgetSpec(id: "sim_vtol", type: .modePicker, title: "VTOL", action: "px4_vtol_transition", target: "tx")
+                triggerWidget(w, value: .string(vs))
+            }
+        }
+
+        if sendRC && connectionState.isConnected {
+            let last = lastJointBLESendAt["__vehicle_rc"] ?? .distantPast
+            if now.timeIntervalSince(last) >= 0.05 {
+                lastJointBLESendAt["__vehicle_rc"] = now
+                let pitchNorm = max(-1.0, min(1.0, (telemetryValues["pitch"]?.doubleValue ?? 0) / 30.0))
+                let rollNorm = max(-1.0, min(1.0, (telemetryValues["roll"]?.doubleValue ?? 0) / 30.0))
+                let w = WidgetSpec(id: "sim_rc_r", type: .joystick, title: "3D RC", action: "rc_right", target: "tx")
+                triggerWidget(w, value: .object(["x": .double(rollNorm), "y": .double(pitchNorm)]))
+            }
+        }
+    }
+
+    private func appendChartSampleImmediate(key: String, value: Double, at date: Date) {
+        var list = chartSeries[key] ?? []
+        list.append(ChartSample(timestamp: date, value: value))
+        if list.count > maxChartPoints {
+            list.removeFirst(list.count - maxChartPoints)
+        }
+        chartSeries[key] = list
+    }
+
+    private func applyLocalVehicleSimulation(action: String?, value: AnyValue) {
+        guard let action else { return }
+        switch action {
+        case "px4_arm", "set_armed":
+            let on = (action == "px4_arm") ? true : (value.boolValue ?? true)
+            telemetryValues["armed"] = .bool(on)
+            if telemetryValues["battery"] == nil { telemetryValues["battery"] = .double(22.6) }
+        case "px4_disarm", "estop":
+            telemetryValues["armed"] = .bool(false)
+            setVehicleAttitudeLive(pitchDeg: 0, rollDeg: 0, altitudeM: 0, groundspeed: 0)
+        case "px4_takeoff":
+            telemetryValues["armed"] = .bool(true)
+            setVehicleAttitudeLive(altitudeM: 5.0)
+        case "px4_land":
+            setVehicleAttitudeLive(pitchDeg: 0, rollDeg: 0, altitudeM: 0.0, groundspeed: 0.0)
+        case "px4_mode":
+            if case .string(let m) = value {
+                telemetryValues["flightMode"] = .string(m)
+            }
+        case "px4_vtol_transition":
+            if case .string(let s) = value {
+                telemetryValues["vtolState"] = .string(s)
+            }
+        case "rc_left":
+            if case .object(let obj) = value {
+                let yawStick = obj["x"]?.doubleValue ?? 0
+                let thrStick = obj["y"]?.doubleValue ?? 0
+                let curYaw = telemetryValues["yaw"]?.doubleValue ?? 0
+                let alt = max(0, (thrStick + 1.0) * 6.0)
+                setVehicleAttitudeLive(yawDeg: curYaw + yawStick * 10.0, altitudeM: alt)
+            }
+        case "rc_right", "cmd_vel_xy", "vel_xy", "dog_vel":
+            if case .object(let obj) = value {
+                let x = obj["x"]?.doubleValue ?? 0
+                let y = obj["y"]?.doubleValue ?? 0
+                let curYaw = telemetryValues["yaw"]?.doubleValue ?? 0
+                let isSurface = activePackage.manifest.model3D == .rover || activePackage.manifest.model3D == .usv
+                if isSurface {
+                    setVehicleAttitudeLive(pitchDeg: y * 4.0, rollDeg: -x * 6.0, yawDeg: curYaw + x * 8.0, groundspeed: abs(y) * 5.0)
+                } else {
+                    setVehicleAttitudeLive(pitchDeg: y * 28.0, rollDeg: x * 28.0, groundspeed: hypot(x, y) * 12.0)
+                }
+            }
+        case "cmd_vel_wz", "yaw_height", "dog_att":
+            if case .object(let obj) = value {
+                let x = obj["x"]?.doubleValue ?? 0
+                let y = obj["y"]?.doubleValue ?? 0
+                let curYaw = telemetryValues["yaw"]?.doubleValue ?? 0
+                setVehicleAttitudeLive(pitchDeg: y * 18.0, yawDeg: curYaw + x * 10.0)
+            }
+        case "drive":
+            if case .string(let d) = value {
+                switch d {
+                case "up": setVehicleAttitudeLive(pitchDeg: 5, rollDeg: 0, groundspeed: 2.5)
+                case "down": setVehicleAttitudeLive(pitchDeg: -5, rollDeg: 0, groundspeed: 2.0)
+                case "left": setVehicleAttitudeLive(yawDeg: (telemetryValues["yaw"]?.doubleValue ?? 0) - 15, groundspeed: 1.5)
+                case "right": setVehicleAttitudeLive(yawDeg: (telemetryValues["yaw"]?.doubleValue ?? 0) + 15, groundspeed: 1.5)
+                default: setVehicleAttitudeLive(pitchDeg: 0, rollDeg: 0, groundspeed: 0)
+                }
+            }
+        default:
+            break
+        }
+    }
+
     // MARK: - Zero-Latency 60fps Joint & Slider Sync (Throttled BLE TX)
 
     public func setJointAngleLive(
@@ -610,6 +733,11 @@ public final class AppCoordinator: ObservableObject {
     public func triggerWidget(_ widget: WidgetSpec, value: AnyValue) {
         if let bindKey = widget.bindKey, !bindKey.isEmpty {
             telemetryValues[bindKey] = value
+        }
+
+        // Local 3D digital-twin simulation feedback when offline (so joysticks, modes, takeoff, VTOL animate 3D live)
+        if !connectionState.isConnected {
+            applyLocalVehicleSimulation(action: widget.action, value: value)
         }
 
         // 1. Script-backed encode if action is configured and runtime has a script
