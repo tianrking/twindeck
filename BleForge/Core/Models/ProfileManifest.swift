@@ -41,6 +41,7 @@ public enum Model3DType: String, Codable, CaseIterable, Identifiable, Sendable {
     case helicopter = "helicopter"
     case usv = "usv"
     case uuv = "uuv"
+    case custom = "custom"
 
     public var id: String { rawValue }
 
@@ -58,6 +59,7 @@ public enum Model3DType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .helicopter: return "PX4 无人直升机"
         case .usv: return "PX4 无人船 USV"
         case .uuv: return "PX4 水下潜航器 UUV"
+        case .custom: return L10n.t("scene3d.dynamic_urdf_badge")
         }
     }
 
@@ -74,6 +76,7 @@ public enum Model3DType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .helicopter: return "fanblades.fill"
         case .usv: return "ferry.fill"
         case .uuv: return "water.waves"
+        case .custom: return "cube.transparent.fill"
         }
     }
 }
@@ -330,6 +333,8 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
     public var version: String
     public var category: String?
     public var model3D: Model3DType?
+    /// Optional declarative universal kinematic tree for arbitrary custom 3D robots/vehicles
+    public var customRig: CustomRigSpec?
     public var description: String?
     public var runtime: ScriptRuntimeKind
     public var deviceFilter: DeviceFilter?
@@ -343,6 +348,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         version: String = "1.0.0",
         category: String? = nil,
         model3D: Model3DType? = nil,
+        customRig: CustomRigSpec? = nil,
         description: String? = nil,
         runtime: ScriptRuntimeKind = .lua,
         deviceFilter: DeviceFilter? = nil,
@@ -355,6 +361,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         self.version = version
         self.category = category
         self.model3D = model3D
+        self.customRig = customRig
         self.description = description
         self.runtime = runtime
         self.deviceFilter = deviceFilter

@@ -7,10 +7,13 @@ import UIKit
 public final class Robot3DSceneRig {
     public let scene: SCNScene
     public let modelType: Model3DType
+    public let rigSignature: String
     public let rootBodyNode: SCNNode
     public let cameraNode: SCNNode
     public var jointNodes: [String: SCNNode] = [:]
     public var jointAxes: [String: SIMD3<Float>] = [:]
+    public var jointTypes: [String: DynamicJointKind] = [:]
+    public var jointBasePositions: [String: SIMD3<Float>] = [:]
     public var jointBaseOrientations: [String: simd_quatf] = [:]
     public var jointIndicators: [String: SCNNode] = [:]
     public var gripperLeftNode: SCNNode?
@@ -18,21 +21,34 @@ public final class Robot3DSceneRig {
     public var vtolPodNodes: [SCNNode] = []
     public var spinningRotorNodes: [SCNNode] = []
     public var rollingWheelNodes: [SCNNode] = []
+    public var isDynamicVehicle: Bool = false
+    public var dynamicIKChainJointIDs: [String] = []
+    public var dynamicIKTipNode: SCNNode?
 
     private var defaultCameraPos = SCNVector3(1.2, 0.9, 1.5)
     private var defaultCameraTarget = SCNVector3(0, 0.4, 0)
     private var baseRootPosition = SCNVector3(0, 0, 0)
     private var floorNode: SCNNode?
 
-    public init(modelType: Model3DType) {
+    public init(
+        modelType: Model3DType,
+        customRig: CustomRigSpec? = nil,
+        assets: [String: Data] = [:],
+        rigSignature: String = ""
+    ) {
         self.modelType = modelType
+        self.rigSignature = rigSignature
         self.scene = SCNScene()
         self.rootBodyNode = SCNNode()
         self.cameraNode = SCNNode()
 
         setupEnvironment()
         scene.rootNode.addChildNode(rootBodyNode)
-        buildModel(for: modelType)
+        if let customRig {
+            buildDynamicRig(customRig, assets: assets)
+        } else {
+            buildModel(for: modelType)
+        }
         groundAndAutoFrameModel()
     }
 
@@ -290,7 +306,218 @@ public final class Robot3DSceneRig {
         case .helicopter: buildOfficialPX4TyphoonHeli()
         case .usv: buildOfficialPX4Boat()
         case .uuv: buildOfficialPX4BlueROV2()
+        case .custom: buildOfficialHuskyRover()
         }
+    }
+
+    // MARK: - Universal Dynamic URDF / CustomRig Assembly Engine
+
+    private func buildDynamicRig(_ spec: CustomRigSpec, assets: [String: Data]) {
+        self.isDynamicVehicle = spec.vehicleControl ?? false
+
+        let rootContainer = SCNNode()
+        let isZUp = (spec.upAxis ?? "z").lowercased() != "y"
+        if isZUp {
+            rootContainer.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
+        }
+        rootBodyNode.addChildNode(rootContainer)
+
+        var linkNodes: [String: SCNNode] = [:]
+        var childJointTagByLink: [String: String] = [:]
+        for j in spec.joints where j.isMovable && j.role != .rotor && j.role != .wheel {
+            childJointTagByLink[j.child] = j.id
+        }
+
+        // Lookup table for embedded STL assets (supports exact name, basename, and package:// paths)
+        var assetByLowerBasename: [String: (key: String, data: Data)] = [:]
+        for (k, v) in assets {
+            let base = URL(fileURLWithPath: k).lastPathComponent.lowercased()
+            assetByLowerBasename[k.lowercased()] = (k, v)
+            assetByLowerBasename[base] = (k, v)
+        }
+
+        for link in spec.links {
+            let lNode = SCNNode()
+            lNode.name = "link:\(link.id)"
+            let jointTag = childJointTagByLink[link.id]
+
+            for vis in link.visuals {
+                let mat = dynamicMaterial(for: vis)
+                let vNode = makeVisualNode(vis, material: mat, assets: assetByLowerBasename)
+                if let origin = vis.origin {
+                    vNode.simdPosition = origin.simdPosition
+                    vNode.simdOrientation = origin.simdOrientation
+                }
+                if let jointTag {
+                    tagSubtree(vNode, jointID: jointTag)
+                }
+                lNode.addChildNode(vNode)
+
+                switch vis.role {
+                case .rotor: spinningRotorNodes.append(vNode)
+                case .wheel: rollingWheelNodes.append(vNode)
+                case .tiltPod: vtolPodNodes.append(vNode)
+                case .gripperLeft: gripperLeftNode = vNode
+                case .gripperRight: gripperRightNode = vNode
+                default: break
+                }
+            }
+            linkNodes[link.id] = lNode
+        }
+
+        if let rootID = spec.rootLinkID(), let rootLinkNode = linkNodes[rootID] {
+            rootContainer.addChildNode(rootLinkNode)
+        } else if let first = spec.links.first, let node = linkNodes[first.id] {
+            rootContainer.addChildNode(node)
+        }
+
+        for j in spec.joints {
+            guard let parentNode = linkNodes[j.parent], let childNode = linkNodes[j.child] else {
+                continue
+            }
+            let jNode = SCNNode()
+            jNode.name = "joint:\(j.id)"
+            let origin = j.origin ?? DynamicPose3D()
+            jNode.simdPosition = origin.simdPosition
+            jNode.simdOrientation = origin.simdOrientation
+            parentNode.addChildNode(jNode)
+            jNode.addChildNode(childNode)
+
+            switch j.role {
+            case .rotor:
+                spinningRotorNodes.append(jNode)
+            case .wheel:
+                rollingWheelNodes.append(jNode)
+            case .tiltPod:
+                vtolPodNodes.append(jNode)
+            default:
+                if j.isMovable {
+                    registerDynamicJoint(
+                        id: j.id,
+                        node: jNode,
+                        kind: j.type,
+                        axis: j.simdAxis,
+                        ringRadius: 0.032
+                    )
+                }
+            }
+        }
+
+        let ikInfo = spec.primaryIKChain()
+        self.dynamicIKChainJointIDs = ikInfo.jointIDs
+        if let tipID = ikInfo.tipLinkID {
+            self.dynamicIKTipNode = linkNodes[tipID]
+        }
+
+        if !spinningRotorNodes.isEmpty {
+            startRotorSpinAnimation()
+        }
+    }
+
+    private func registerDynamicJoint(
+        id: String,
+        node: SCNNode,
+        kind: DynamicJointKind,
+        axis: SIMD3<Float>,
+        ringRadius: CGFloat
+    ) {
+        jointNodes[id] = node
+        jointAxes[id] = simd_normalize(axis)
+        jointTypes[id] = kind
+        jointBasePositions[id] = node.simdPosition
+        jointBaseOrientations[id] = node.simdOrientation
+
+        let indicator: SCNNode
+        if kind == .prismatic {
+            let box = SCNBox(width: ringRadius * 1.4, height: ringRadius * 0.7, length: ringRadius * 0.7, chamferRadius: 0.004)
+            box.materials = [ringIdleMat]
+            indicator = SCNNode(geometry: box)
+        } else {
+            let torus = SCNTorus(ringRadius: ringRadius, pipeRadius: max(0.0045, ringRadius * 0.16))
+            torus.materials = [ringIdleMat]
+            indicator = SCNNode(geometry: torus)
+            if abs(axis.z) > 0.7 {
+                indicator.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
+            } else if abs(axis.x) > 0.7 {
+                indicator.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
+            }
+        }
+        indicator.name = "joint:\(id)"
+        node.addChildNode(indicator)
+        jointIndicators[id] = indicator
+    }
+
+    private func makeVisualNode(
+        _ vis: DynamicVisualSpec,
+        material: SCNMaterial,
+        assets: [String: (key: String, data: Data)]
+    ) -> SCNNode {
+        switch vis.type {
+        case .mesh:
+            let rawName = vis.mesh ?? ""
+            let cleanBase = URL(fileURLWithPath: rawName).lastPathComponent.lowercased()
+            let node: SCNNode
+            if let hit = assets[rawName.lowercased()] ?? assets[cleanBase],
+               let loaded = STLMeshLoader.shared.load(data: hit.data, cacheKey: hit.key, material: material) {
+                node = loaded
+            } else if let bundled = STLMeshLoader.shared.loadBundled(name: cleanBase, material: material) {
+                node = bundled
+            } else {
+                let fallback = SCNBox(width: 0.08, height: 0.08, length: 0.08, chamferRadius: 0.008)
+                fallback.materials = [material]
+                node = SCNNode(geometry: fallback)
+            }
+            if let s = vis.scale, s.count >= 3 {
+                node.scale = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
+            }
+            return node
+
+        case .box:
+            let s = vis.size ?? [0.1, 0.1, 0.1]
+            let w = CGFloat(s.count > 0 ? max(0.005, s[0]) : 0.1)
+            let h = CGFloat(s.count > 1 ? max(0.005, s[1]) : 0.1)
+            let l = CGFloat(s.count > 2 ? max(0.005, s[2]) : 0.1)
+            let box = SCNBox(width: w, height: h, length: l, chamferRadius: min(w, h, l) * 0.08)
+            box.materials = [material]
+            return SCNNode(geometry: box)
+
+        case .cylinder:
+            let r = CGFloat(max(0.004, vis.radius ?? 0.03))
+            let len = CGFloat(max(0.01, vis.length ?? 0.18))
+            let cyl = SCNCylinder(radius: r, height: len)
+            cyl.materials = [material]
+            // URDF cylinders are aligned along Z; SceneKit SCNCylinder is aligned along Y
+            let holder = SCNNode()
+            let child = SCNNode(geometry: cyl)
+            child.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
+            holder.addChildNode(child)
+            return holder
+
+        case .sphere:
+            let r = CGFloat(max(0.005, vis.radius ?? 0.04))
+            let sph = SCNSphere(radius: r)
+            sph.materials = [material]
+            return SCNNode(geometry: sph)
+        }
+    }
+
+    private func dynamicMaterial(for vis: DynamicVisualSpec) -> SCNMaterial {
+        let color = Self.uiColor(fromHex: vis.colorHex) ?? UIColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1)
+        let metal = CGFloat(vis.metalness ?? 0.35)
+        let rough = CGFloat(vis.roughness ?? 0.35)
+        return pbrMat(color, metalness: metal, roughness: rough)
+    }
+
+    private static func uiColor(fromHex hex: String?) -> UIColor? {
+        guard var s = hex?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let val = UInt64(s, radix: 16) else { return nil }
+        return UIColor(
+            red: CGFloat((val >> 16) & 0xFF) / 255.0,
+            green: CGFloat((val >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(val & 0xFF) / 255.0,
+            alpha: 1.0
+        )
     }
 
     // MARK: - 1. Official Franka Emika Panda (10 Visual STLs)
@@ -682,13 +909,87 @@ public final class Robot3DSceneRig {
 
     public func setJointAngleImmediate(id: String, degrees: Double) {
         guard let node = jointNodes[id] else { return }
-        let rad = Float(degrees * .pi / 180.0)
+        let kind = jointTypes[id] ?? .revolute
         let axis = jointAxes[id] ?? SIMD3<Float>(0, 0, 1)
-        let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.0
-        node.simdOrientation = simd_normalize(base * simd_quatf(angle: rad, axis: axis))
+        if kind == .prismatic {
+            let basePos = jointBasePositions[id] ?? node.simdPosition
+            node.simdPosition = basePos + axis * Float(degrees)
+        } else {
+            let rad = Float(degrees * .pi / 180.0)
+            let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
+            node.simdOrientation = simd_normalize(base * simd_quatf(angle: rad, axis: axis))
+        }
         SCNTransaction.commit()
+    }
+
+    /// World-space tip position for generic dynamic URDF/customRig CCD IK.
+    public func currentDynamicTipWorldPosition() -> SIMD3<Float>? {
+        dynamicIKTipNode?.simdWorldPosition
+    }
+
+    /// Generic SceneKit-tree Cyclic Coordinate Descent (CCD) IK solver for ANY hot-loaded URDF or customRig!
+    /// Respects arbitrary joint axes, joint limits, and lockedJointIDs with zero hardcoded arm geometry.
+    public func solveDynamicTreeCCD(
+        targetWorld: SIMD3<Float>,
+        lockedJointIDs: Set<String>,
+        currentAngles: [String: Double],
+        specs: [JointAxisSpec],
+        iterations: Int = 14
+    ) -> [String: Double] {
+        guard !dynamicIKChainJointIDs.isEmpty, let tipNode = dynamicIKTipNode else {
+            return currentAngles
+        }
+        let specMap = Dictionary(uniqueKeysWithValues: specs.map { ($0.id, $0) })
+        var angles = currentAngles
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.0
+
+        for _ in 0..<iterations {
+            for jID in dynamicIKChainJointIDs.reversed() {
+                if lockedJointIDs.contains(jID) { continue }
+                guard let jNode = jointNodes[jID],
+                      let axisLocal = jointAxes[jID],
+                      let baseOrient = jointBaseOrientations[jID],
+                      (jointTypes[jID] ?? .revolute) != .prismatic else { continue }
+
+                let jointPos = jNode.simdWorldPosition
+                let tipPos = tipNode.simdWorldPosition
+                let vTip = tipPos - jointPos
+                let vTarget = targetWorld - jointPos
+                if simd_length_squared(vTip) < 1e-6 || simd_length_squared(vTarget) < 1e-6 { continue }
+
+                // Express joint axis in world space
+                let worldAxis = simd_normalize(jNode.simdWorldOrientation.act(axisLocal))
+                // Project both vectors onto the plane perpendicular to worldAxis
+                let projTip = vTip - simd_dot(vTip, worldAxis) * worldAxis
+                let projTarget = vTarget - simd_dot(vTarget, worldAxis) * worldAxis
+                if simd_length_squared(projTip) < 1e-6 || simd_length_squared(projTarget) < 1e-6 { continue }
+
+                let nTip = simd_normalize(projTip)
+                let nTarget = simd_normalize(projTarget)
+                let cosA = max(-1.0, min(1.0, simd_dot(nTip, nTarget)))
+                let sinA = simd_dot(worldAxis, simd_cross(nTip, nTarget))
+                let deltaDeg = Double(atan2(sinA, cosA) * 180.0 / .pi) * 0.65
+
+                let spec = specMap[jID]
+                let lo = spec?.min ?? -180
+                let hi = spec?.max ?? 180
+                let nextDeg = max(lo, min(hi, (angles[jID] ?? 0) + deltaDeg))
+                angles[jID] = nextDeg
+
+                let rad = Float(nextDeg * .pi / 180.0)
+                jNode.simdOrientation = simd_normalize(baseOrient * simd_quatf(angle: rad, axis: axisLocal))
+            }
+            if simd_distance(tipNode.simdWorldPosition, targetWorld) < 0.008 {
+                break
+            }
+        }
+
+        SCNTransaction.commit()
+        return angles
     }
 
     public func applyTelemetryAndJoints(
@@ -701,11 +1002,17 @@ public final class Robot3DSceneRig {
         SCNTransaction.animationDuration = 0.0 // Zero-latency instant tracking during drag & slider motion
 
         for (id, node) in jointNodes {
-            let deg = jointAngles[id] ?? telemetry[id]?.doubleValue ?? 0
-            let rad = Float(deg * .pi / 180.0)
+            let val = jointAngles[id] ?? telemetry[id]?.doubleValue ?? 0
+            let kind = jointTypes[id] ?? .revolute
             let axis = jointAxes[id] ?? SIMD3<Float>(0, 0, 1)
-            let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
-            node.simdOrientation = simd_normalize(base * simd_quatf(angle: rad, axis: axis))
+            if kind == .prismatic {
+                let basePos = jointBasePositions[id] ?? node.simdPosition
+                node.simdPosition = basePos + axis * Float(val)
+            } else {
+                let rad = Float(val * .pi / 180.0)
+                let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
+                node.simdOrientation = simd_normalize(base * simd_quatf(angle: rad, axis: axis))
+            }
 
             if let ring = jointIndicators[id] {
                 if lockedJointIDs.contains(id) {
@@ -728,15 +1035,25 @@ public final class Robot3DSceneRig {
             fR.position.y = -halfOpen
         }
 
+        let applyVehiclePose: Bool
         switch modelType {
         case .multicopter, .fixedWing, .vtol, .helicopter, .usv, .uuv, .rover:
+            applyVehiclePose = true
+        case .custom:
+            applyVehiclePose = isDynamicVehicle
+        default:
+            applyVehiclePose = false
+        }
+
+        if applyVehiclePose {
             let pitch = Float((telemetry["pitch"]?.doubleValue ?? 0) * .pi / 180.0)
             let roll = Float((telemetry["roll"]?.doubleValue ?? 0) * .pi / 180.0)
             let yaw = Float((telemetry["yaw"]?.doubleValue ?? 0) * .pi / 180.0)
             rootBodyNode.eulerAngles = SCNVector3(pitch, -yaw, -roll)
 
             let alt = Float(telemetry["altitude"]?.doubleValue ?? 0)
-            let altDelta: Float = (modelType == .rover || modelType == .usv) ? 0 : min(0.55, max(-0.22, alt * 0.045))
+            let isSurface = (modelType == .rover || modelType == .usv || (modelType == .custom && !rollingWheelNodes.isEmpty))
+            let altDelta: Float = isSurface ? 0 : min(0.55, max(-0.22, alt * 0.045))
             rootBodyNode.position = SCNVector3(baseRootPosition.x, baseRootPosition.y + altDelta, baseRootPosition.z)
 
             if !rollingWheelNodes.isEmpty {
@@ -747,11 +1064,9 @@ public final class Robot3DSceneRig {
                     }
                 }
             }
-        default:
-            break
         }
 
-        if modelType == .vtol, !vtolPodNodes.isEmpty {
+        if !vtolPodNodes.isEmpty {
             let isFW = telemetry["vtolState"]?.formatted(precision: 0).uppercased() == "FW"
             let angle: Float = isFW ? Float.pi / 2 : 0
             for pod in vtolPodNodes {

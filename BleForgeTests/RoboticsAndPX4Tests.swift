@@ -4,9 +4,10 @@ import XCTest
 final class RoboticsAndPX4Tests: XCTestCase {
     func testAllBuiltinRoboticsAndPX4TemplatesValidateAndCompile() throws {
         let all = BuiltinTemplates.all()
-        XCTAssertEqual(all.count, 16)
+        XCTAssertEqual(all.count, 18)
         XCTAssertEqual(NvidiaRobotTemplates.all().count, 6)
         XCTAssertEqual(RoboticsAndPX4Templates.all().count, 7)
+        XCTAssertEqual(DynamicRigTemplates.all().count, 2)
 
         let container = RuntimeContainer()
         for pkg in all {

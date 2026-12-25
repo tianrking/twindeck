@@ -48,6 +48,38 @@ public final class STLMeshLoader {
         return SCNNode(geometry: geometry)
     }
 
+    /// Loads an arbitrary binary or ASCII STL mesh directly from in-memory Data (hot-loaded via `.tdpkg`/`.blepkg` assets).
+    public func load(
+        data: Data,
+        cacheKey: String,
+        normalizeToExtent: Float? = nil,
+        material: SCNMaterial? = nil
+    ) -> SCNNode? {
+        let fullKey = "mem::\(cacheKey)::\(data.count)::\(normalizeToExtent.map { String(format: "%.3f", $0) } ?? "raw")"
+
+        lock.lock()
+        let cached = cache[fullKey]
+        lock.unlock()
+
+        let geometry: SCNGeometry
+        if let cached {
+            geometry = cached.copy() as? SCNGeometry ?? cached
+        } else {
+            guard let parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent) else {
+                return nil
+            }
+            lock.lock()
+            cache[fullKey] = parsed
+            lock.unlock()
+            geometry = parsed.copy() as? SCNGeometry ?? parsed
+        }
+
+        if let material {
+            geometry.materials = [material]
+        }
+        return SCNNode(geometry: geometry)
+    }
+
     public static func parseSTLGeometry(from data: Data, normalizeToExtent: Float? = nil) -> SCNGeometry? {
         guard let (positions, normals) = parseTriangles(from: data), !positions.isEmpty else {
             return nil

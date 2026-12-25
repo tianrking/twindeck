@@ -5,6 +5,7 @@ public enum BuiltinTemplates {
         [robotChassisLua(), sensorHubJS(), genericUART()]
             + NvidiaRobotTemplates.all()
             + RoboticsAndPX4Templates.all()
+            + DynamicRigTemplates.all()
     }
 
     /// Template 1: Robot Chassis Controller + IMU/Battery Telemetry (Lua 5.4 + CRC16)

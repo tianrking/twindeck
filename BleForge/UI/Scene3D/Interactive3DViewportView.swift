@@ -23,9 +23,32 @@ public struct Interactive3DViewportView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject private var l10n = LocalizationManager.shared
     let modelType: Model3DType
+    let customRig: CustomRigSpec?
+    let assets: [String: Data]
+    let rigSignature: String
     let jointSpecs: [JointAxisSpec]
     let jointAction: String
     let jointTarget: String
+
+    public init(
+        coordinator: AppCoordinator,
+        modelType: Model3DType,
+        customRig: CustomRigSpec? = nil,
+        assets: [String: Data] = [:],
+        rigSignature: String = "",
+        jointSpecs: [JointAxisSpec],
+        jointAction: String,
+        jointTarget: String
+    ) {
+        self.coordinator = coordinator
+        self.modelType = modelType
+        self.customRig = customRig
+        self.assets = assets
+        self.rigSignature = rigSignature
+        self.jointSpecs = jointSpecs
+        self.jointAction = jointAction
+        self.jointTarget = jointTarget
+    }
 
     @State private var interactionMode: Scene3DInteractionMode = .orbit
     @State private var selectedJointID: String?
@@ -43,6 +66,7 @@ public struct Interactive3DViewportView: View {
     @State private var humanoidSquatRatio: Double = 0.15
 
     private var isVehicleModel: Bool {
+        if customRig?.vehicleControl == true { return true }
         switch modelType {
         case .multicopter, .fixedWing, .vtol, .helicopter, .rover, .usv, .uuv:
             return true
@@ -52,15 +76,24 @@ public struct Interactive3DViewportView: View {
     }
 
     private var supportsArmIK: Bool {
-        modelType == .arm6 || modelType == .arm7
+        if let rig = customRig {
+            return rig.primaryIKChain().jointIDs.count >= 2
+        }
+        return modelType == .arm6 || modelType == .arm7
     }
 
     private var availableModes: [Scene3DInteractionMode] {
-        if isVehicleModel {
-            return [.orbit, .dragVehicle]
+        var modes: [Scene3DInteractionMode] = [.orbit]
+        if !jointSpecs.isEmpty {
+            modes.append(.dragJoint)
         }
-        if jointSpecs.isEmpty { return [.orbit] }
-        return supportsArmIK ? [.orbit, .dragJoint, .dragIK] : [.orbit, .dragJoint]
+        if supportsArmIK {
+            modes.append(.dragIK)
+        }
+        if isVehicleModel {
+            modes.append(.dragVehicle)
+        }
+        return modes
     }
 
     private var selectedSpec: JointAxisSpec? {
@@ -195,6 +228,9 @@ public struct Interactive3DViewportView: View {
         let isLocked = lockedJointIDs.contains(spec.id)
         let current = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
         let unit = spec.unit ?? "°"
+        let isFineRange = (tuning.maxLimit - tuning.minLimit) <= 2.0
+        let valFmt = isFineRange ? "%.3f%@" : "%.1f%@"
+        let sliderStep = isFineRange ? 0.002 : max(0.5, tuning.stepDeg)
         let hwFeedback = spec.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -207,11 +243,11 @@ public struct Interactive3DViewportView: View {
                     .lineLimit(1)
                 Spacer()
                 if coordinator.connectionState.isConnected, let fb = hwFeedback {
-                    Text(String(format: "实物 %.1f%@", fb, unit))
+                    Text(String(format: "实物 " + valFmt, fb, unit))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text(String(format: "%.1f%@", current, unit))
+                Text(String(format: valFmt, current, unit))
                     .font(.subheadline.monospacedDigit().weight(.bold))
                     .foregroundStyle(isLocked ? ForgeTheme.warning : ForgeTheme.accent)
 
@@ -245,7 +281,7 @@ public struct Interactive3DViewportView: View {
                     }
                 ),
                 in: tuning.minLimit...tuning.maxLimit,
-                step: max(0.5, tuning.stepDeg),
+                step: sliderStep,
                 onEditingChanged: { editing in
                     if !editing && !isLocked {
                         let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
@@ -257,8 +293,13 @@ public struct Interactive3DViewportView: View {
             .disabled(isLocked)
 
             HStack(spacing: 6) {
-                stepButton("-10", delta: -10, spec: spec, disabled: isLocked)
-                stepButton("-1", delta: -1, spec: spec, disabled: isLocked)
+                if isFineRange {
+                    stepButton("-0.01", delta: -0.01, spec: spec, disabled: isLocked)
+                    stepButton("-0.002", delta: -0.002, spec: spec, disabled: isLocked)
+                } else {
+                    stepButton("-10", delta: -10, spec: spec, disabled: isLocked)
+                    stepButton("-1", delta: -1, spec: spec, disabled: isLocked)
+                }
                 Button("归零") {
                     guard !isLocked else { return }
                     ForgeHaptics.light()
@@ -268,10 +309,15 @@ public struct Interactive3DViewportView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
                 .disabled(isLocked)
-                stepButton("+1", delta: 1, spec: spec, disabled: isLocked)
-                stepButton("+10", delta: 10, spec: spec, disabled: isLocked)
+                if isFineRange {
+                    stepButton("+0.002", delta: 0.002, spec: spec, disabled: isLocked)
+                    stepButton("+0.01", delta: 0.01, spec: spec, disabled: isLocked)
+                } else {
+                    stepButton("+1", delta: 1, spec: spec, disabled: isLocked)
+                    stepButton("+10", delta: 10, spec: spec, disabled: isLocked)
+                }
                 Spacer()
-                Text(String(format: "[%.0f..%.0f]", tuning.minLimit, tuning.maxLimit))
+                Text(String(format: isFineRange ? "[%.2f..%.2f]" : "[%.0f..%.0f]", tuning.minLimit, tuning.maxLimit))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -603,6 +649,9 @@ public struct Interactive3DViewportView: View {
         ZStack(alignment: .bottomLeading) {
             SceneKitRepresentable(
                 modelType: modelType,
+                customRig: customRig,
+                assets: assets,
+                rigSignature: rigSignature,
                 interactionMode: interactionMode,
                 jointSpecs: jointSpecs,
                 jointAngles: mergedJointAngles(),
@@ -628,6 +677,13 @@ public struct Interactive3DViewportView: View {
                     for j in updatedJoints where !j.isLocked {
                         if let spec = jointSpecs.first(where: { $0.id == j.id }) {
                             applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), forceSend: isFinal)
+                        }
+                    }
+                },
+                onDynamicIKSolved: { solvedMap, isFinal in
+                    for (jID, deg) in solvedMap where !lockedJointIDs.contains(jID) {
+                        if let spec = jointSpecs.first(where: { $0.id == jID }) {
+                            applyJointUpdate(spec: spec, newDisplayAngle: deg, forceSend: isFinal)
                         }
                     }
                 },
@@ -798,6 +854,9 @@ public struct Interactive3DViewportView: View {
 
 private struct SceneKitRepresentable: UIViewRepresentable {
     let modelType: Model3DType
+    let customRig: CustomRigSpec?
+    let assets: [String: Data]
+    let rigSignature: String
     let interactionMode: Scene3DInteractionMode
     let jointSpecs: [JointAxisSpec]
     let jointAngles: [String: Double]
@@ -808,6 +867,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let onSelectJoint: (String) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Bool) -> Void
+    let onDynamicIKSolved: ([String: Double], Bool) -> Void
     let onVehicleDragged: (Double?, Double?, Double?, Double?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -819,7 +879,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         view.autoenablesDefaultLighting = false
         view.backgroundColor = UIColor(red: 0.055, green: 0.078, blue: 0.125, alpha: 1.0)
 
-        let rig = Robot3DSceneRig(modelType: modelType)
+        let rig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature)
         context.coordinator.rig = rig
         context.coordinator.scnView = view
         view.scene = rig.scene
@@ -840,8 +900,8 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         let coord = context.coordinator
         coord.parent = self
 
-        if coord.rig?.modelType != modelType {
-            let newRig = Robot3DSceneRig(modelType: modelType)
+        if coord.rig?.modelType != modelType || coord.rig?.rigSignature != rigSignature {
+            let newRig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature)
             coord.rig = newRig
             uiView.scene = newRig.scene
             uiView.pointOfView = newRig.cameraNode
@@ -916,6 +976,25 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                     parent.onJointAngleChanged(jID, clamped, isFinal)
                 }
             } else if parent.interactionMode == .dragIK {
+                if parent.customRig != nil, let rig = rig {
+                    if gesture.state == .began {
+                        dragStartIKTarget = rig.currentDynamicTipWorldPosition() ?? SIMD3<Float>(0, 0.5, 0)
+                    } else if gesture.state == .changed || isFinal {
+                        let target = SIMD3<Float>(
+                            dragStartIKTarget.x + Float(translation.x) * 0.0035,
+                            dragStartIKTarget.y - Float(translation.y) * 0.0035,
+                            dragStartIKTarget.z
+                        )
+                        let solved = rig.solveDynamicTreeCCD(
+                            targetWorld: target,
+                            lockedJointIDs: parent.lockedJointIDs,
+                            currentAngles: parent.jointAngles,
+                            specs: parent.jointSpecs
+                        )
+                        parent.onDynamicIKSolved(solved, isFinal)
+                    }
+                    return
+                }
                 let isSeven = (parent.modelType == .arm7)
                 let basePos = SIMD3<Float>(0, 0.14, 0)
                 let chain = IKSolver.defaultArmChain(

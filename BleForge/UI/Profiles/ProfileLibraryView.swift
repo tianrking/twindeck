@@ -11,7 +11,7 @@ public struct ProfileLibraryView: View {
     @State private var searchText: String = ""
     @State private var selectedCategory: String = "全部"
 
-    private let categoryOrder = ["全部", "NVIDIA 开源机器人", "PX4 经典载具", "自定义 / 热加载", "基础与通用"]
+    private let categoryOrder = ["全部", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "自定义 / 热加载", "基础与通用"]
 
     private func categoryName(for pkg: ProfilePackage) -> String {
         if pkg.source != .builtin {
@@ -41,7 +41,7 @@ public struct ProfileLibraryView: View {
     }
 
     private var groupedProfiles: [(category: String, items: [ProfilePackage])] {
-        let order = ["自定义 / 热加载", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+        let order = ["自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
         var buckets: [String: [ProfilePackage]] = [:]
         for pkg in filteredProfiles {
             buckets[categoryName(for: pkg), default: []].append(pkg)
@@ -128,7 +128,7 @@ public struct ProfileLibraryView: View {
             }
             .fileImporter(
                 isPresented: $showImporter,
-                allowedContentTypes: [.bleForgeProfile, .json, .data],
+                allowedContentTypes: [.bleForgeProfile, .xml, .json, .data],
                 allowsMultipleSelection: false
             ) { result in
                 switch result {
@@ -194,6 +194,7 @@ public struct ProfileLibraryView: View {
 
     private func shortCategoryTitle(_ cat: String) -> String {
         switch cat {
+        case "动态 URDF / 自定义结构": return "动态 URDF"
         case "NVIDIA 开源机器人": return "NVIDIA 机器人"
         case "PX4 经典载具": return "PX4 载具"
         case "自定义 / 热加载": return "自定义"
@@ -208,7 +209,7 @@ public struct ProfileLibraryView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus.square.on.square")
-                    Text("新建自定义接口")
+                    Text(L10n.t("library.custom_wizard"))
                         .font(.caption.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -224,7 +225,7 @@ public struct ProfileLibraryView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.and.arrow.down")
-                    Text("导入 .blepkg")
+                    Text(L10n.t("library.import_urdf"))
                         .font(.caption.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
@@ -248,7 +249,7 @@ public struct ProfileLibraryView: View {
         let exportURL = coordinator.exportTemporaryPackageURL(pkg)
         let cat = categoryName(for: pkg)
         let accent = categoryAccent(cat)
-        let jointCount = pkg.manifest.allJointSpecs().count
+        let jointCount = pkg.effectiveJointSpecs().count
 
         ForgeCard {
             VStack(alignment: .leading, spacing: 10) {

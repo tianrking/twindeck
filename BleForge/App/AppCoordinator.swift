@@ -187,9 +187,67 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Channel 3 (.blepkg / AirDrop / Files / iCloud)
+    // MARK: - Channel 3 (.tdpkg / .blepkg / .urdf / AirDrop / Files / iCloud)
 
     public func importPackageFile(url: URL) throws {
+        let ext = url.pathExtension.lowercased()
+        if ext == "urdf" || ext == "xml" {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let xml = try String(contentsOf: url, encoding: .utf8)
+            let rig = try URDFParser.parse(xmlString: xml)
+            let autoJoints = rig.autoJointAxisSpecs()
+            let cleanID = rig.name.lowercased().replacingOccurrences(of: " ", with: "-")
+            var widgets: [WidgetSpec] = []
+            if !autoJoints.isEmpty {
+                widgets.append(
+                    WidgetSpec(
+                        id: "urdf_joints",
+                        type: .jointGroup,
+                        title: "\(rig.name) 关节示教",
+                        span: 2,
+                        action: "set_joint",
+                        target: "tx",
+                        joints: autoJoints
+                    )
+                )
+            }
+            if rig.vehicleControl == true || widgets.isEmpty {
+                widgets.append(
+                    WidgetSpec(id: "urdf_joy", type: .joystick, title: "运动控制", span: 2, action: "cmd_vel_xy", target: "tx", xLabel: "X", yLabel: "Y")
+                )
+            }
+            let manifest = ProfileManifest(
+                schemaVersion: 1,
+                id: "eu.w0x7ce.urdf.\(cleanID).\(Int(Date().timeIntervalSince1970) % 10000)",
+                name: "URDF · \(rig.name)",
+                version: "1.0.0",
+                category: DynamicRigTemplates.dynamicCategory,
+                model3D: .custom,
+                description: "从外部 URDF 文件动态解析加载（\(rig.links.count) 连杆 · \(autoJoints.count) 可控关节）",
+                runtime: .lua,
+                gatt: [
+                    "tx": GATTEndpoint(service: "FFE0", characteristic: "FFE1", writeType: .withoutResponse),
+                    "rx": GATTEndpoint(service: "FFE0", characteristic: "FFE2", notify: true)
+                ],
+                pages: [DashboardPage(id: "urdf_main", title: "URDF 示教", icon: "cube.transparent.fill", widgets: widgets)]
+            )
+            let lua = """
+            function encode(action, value, state)
+              if action == "set_joint" and type(value) == "table" then
+                local v = math.floor((value.value or 0) * 100)
+                return { target = "tx", bytes = { 0xAA, 0x30, (v >> 8) & 0xFF, v & 0xFF } }
+              end
+              return nil
+            end
+            function decode(alias, bytes, state) return {} end
+            """
+            let pkg = ProfilePackage(manifest: manifest, script: lua, urdf: xml, source: .file)
+            try store.save(pkg)
+            _ = applyHotReload(pkg, silentBanner: false, persist: false)
+            return
+        }
+
         let pkg = try store.importFile(at: url)
         _ = applyHotReload(pkg, silentBanner: false, persist: false)
     }

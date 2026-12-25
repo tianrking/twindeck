@@ -31,6 +31,10 @@ public struct ProfilePackage: Codable, Equatable, Identifiable, Sendable {
     public var formatVersion: Int
     public var manifest: ProfileManifest
     public var script: String
+    /// Optional raw standard ROS URDF XML string hot-loaded with the package
+    public var urdf: String?
+    /// Optional embedded binary/ASCII STL mesh assets keyed by filename (e.g. "base.stl")
+    public var assets: [String: Data]?
     public var revision: String
     public var updatedAt: Date
     public var source: ProfileSource
@@ -39,6 +43,8 @@ public struct ProfilePackage: Codable, Equatable, Identifiable, Sendable {
         formatVersion: Int = 1,
         manifest: ProfileManifest,
         script: String = "",
+        urdf: String? = nil,
+        assets: [String: Data]? = nil,
         revision: String = ProfilePackage.makeRevision(),
         updatedAt: Date = Date(),
         source: ProfileSource = .builtin
@@ -46,6 +52,8 @@ public struct ProfilePackage: Codable, Equatable, Identifiable, Sendable {
         self.formatVersion = formatVersion
         self.manifest = manifest
         self.script = script
+        self.urdf = urdf
+        self.assets = assets
         self.revision = revision
         self.updatedAt = updatedAt
         self.source = source
@@ -56,9 +64,42 @@ public struct ProfilePackage: Codable, Equatable, Identifiable, Sendable {
         self.formatVersion = try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
         self.manifest = try c.decode(ProfileManifest.self, forKey: .manifest)
         self.script = try c.decodeIfPresent(String.self, forKey: .script) ?? ""
+        self.urdf = try c.decodeIfPresent(String.self, forKey: .urdf)
+        self.assets = try c.decodeIfPresent([String: Data].self, forKey: .assets)
         self.revision = try c.decodeIfPresent(String.self, forKey: .revision) ?? ProfilePackage.makeRevision()
         self.updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
         self.source = try c.decodeIfPresent(ProfileSource.self, forKey: .source) ?? .file
+    }
+
+    /// Resolves either declarative `manifest.customRig` or parses embedded ROS `urdf` XML.
+    public func resolvedCustomRig() -> CustomRigSpec? {
+        if let rig = manifest.customRig {
+            return rig
+        }
+        if let xml = urdf, !xml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return try? URDFParser.parse(xmlString: xml)
+        }
+        return nil
+    }
+
+    /// Aggregates declared joint widgets AND any movable joints discovered dynamically from URDF / customRig.
+    public func effectiveJointSpecs() -> [JointAxisSpec] {
+        var specs = manifest.allJointSpecs()
+        var seen = Set(specs.map(\.id))
+        if let rig = resolvedCustomRig() {
+            for auto in rig.autoJointAxisSpecs() where seen.insert(auto.id).inserted {
+                specs.append(auto)
+            }
+        }
+        return specs
+    }
+
+    /// Stable signature identifying the 3D scene structure for automatic SceneKit hot-rebuild.
+    public var rigSignature: String {
+        let base = manifest.model3D?.rawValue ?? "none"
+        let hasDyn = (manifest.customRig != nil || urdf != nil) ? "dyn" : "std"
+        let assetCount = assets?.count ?? 0
+        return "\(manifest.id)::\(revision)::\(base)::\(hasDyn)::\(assetCount)"
     }
 
     public static func makeRevision() -> String {

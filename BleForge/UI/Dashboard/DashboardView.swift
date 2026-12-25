@@ -18,12 +18,16 @@ public struct DashboardView: View {
                         hotReloadBanner(banner)
                     }
 
-                    if show3DTwin, let model3D = coordinator.activePackage.manifest.model3D {
+                    let resolvedRig = coordinator.activePackage.resolvedCustomRig()
+                    if show3DTwin, let model3D = coordinator.activePackage.manifest.model3D ?? (resolvedRig != nil ? .custom : nil) {
                         let pair = coordinator.activePackage.manifest.primaryJointActionAndTarget()
                         Interactive3DViewportView(
                             coordinator: coordinator,
                             modelType: model3D,
-                            jointSpecs: coordinator.activePackage.manifest.allJointSpecs(),
+                            customRig: resolvedRig,
+                            assets: coordinator.activePackage.assets ?? [:],
+                            rigSignature: coordinator.activePackage.rigSignature,
+                            jointSpecs: coordinator.activePackage.effectiveJointSpecs(),
                             jointAction: pair.action,
                             jointTarget: pair.target
                         )
@@ -81,7 +85,7 @@ public struct DashboardView: View {
                         let groups = Dictionary(grouping: coordinator.profiles) { pkg in
                             pkg.source != .builtin ? "自定义 / 热加载" : (pkg.manifest.category ?? "基础与通用")
                         }
-                        let order = ["自定义 / 热加载", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+                        let order = ["自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
                         ForEach(order, id: \.self) { cat in
                             if let list = groups[cat], !list.isEmpty {
                                 Section(cat) {
