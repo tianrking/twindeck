@@ -132,7 +132,7 @@ public final class ProfileStore {
         metadataQuery?.stop()
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
-        query.predicate = NSPredicate(format: "%K LIKE '*.blepkg'", NSMetadataItemFSNameKey)
+        query.predicate = NSPredicate(format: "%K LIKE '*.tdpkg' OR %K LIKE '*.blepkg'", NSMetadataItemFSNameKey, NSMetadataItemFSNameKey)
 
         NotificationCenter.default.addObserver(
             forName: .NSMetadataQueryDidUpdate,

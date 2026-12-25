@@ -432,7 +432,7 @@ public final class AppCoordinator: ObservableObject {
         }
         lanServer.healthProvider = { [weak self] in
             guard let self else {
-                return LANHealthSnapshot(status: "ok", deviceName: "BleForge", activeProfileID: "", revision: "", bleConnected: false, port: 0)
+                return LANHealthSnapshot(status: "ok", deviceName: "TwinDeck", activeProfileID: "", revision: "", bleConnected: false, port: 0)
             }
             var snapshot: LANHealthSnapshot!
             let sem = DispatchSemaphore(value: 0)
