@@ -124,3 +124,15 @@ int bf_lua_isinteger(lua_State *L, int idx) {
 const char *bf_lua_tostring(lua_State *L, int idx, size_t *len) {
     return lua_tolstring(L, idx, len);
 }
+
+void bf_lua_set_host_ctx(lua_State *L, void *ctx) {
+    lua_pushlightuserdata(L, ctx);
+    lua_setfield(L, LUA_REGISTRYINDEX, "bf_host_ctx");
+}
+
+void *bf_lua_get_host_ctx(lua_State *L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "bf_host_ctx");
+    void *ptr = lua_touserdata(L, -1);
+    lua_pop(L, 1);
+    return ptr;
+}

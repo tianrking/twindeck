@@ -28,6 +28,8 @@ targets:
           - "-Wno-shorten-64-to-32"
           - "-Wno-comma"
           - "-Wno-documentation"
+    dependencies:
+      - sdk: libz.tbd
     info:
       path: BleForge/App/Info.plist
     settings:

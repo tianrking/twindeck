@@ -34,6 +34,8 @@ void bf_lua_pop(lua_State *L, int n);
 lua_Integer bf_lua_rawlen(lua_State *L, int idx);
 int bf_lua_isinteger(lua_State *L, int idx);
 const char *bf_lua_tostring(lua_State *L, int idx, size_t *len);
+void bf_lua_set_host_ctx(lua_State *L, void *ctx);
+void *bf_lua_get_host_ctx(lua_State *L);
 
 #ifdef __cplusplus
 }
