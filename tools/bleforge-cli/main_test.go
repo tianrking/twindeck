@@ -203,3 +203,33 @@ func TestWSBridgeClientAndInteractiveCommands(t *testing.T) {
 		t.Fatalf("ReadMessage mismatch: op=0x%02X got=%q err=%v", op, string(got), err)
 	}
 }
+
+func TestLoadProfileDirEmbedsURDFAndBinarySTLAssets(t *testing.T) {
+	pkg, err := LoadProfileDir("../../samples/custom-urdf-robot", "lan")
+	if err != nil {
+		t.Fatalf("LoadProfileDir custom-urdf-robot failed: %v", err)
+	}
+	if !strings.Contains(pkg.URDF, "custom_desktop_arm_urdf") {
+		t.Fatalf("expected embedded URDF XML, got %q", pkg.URDF)
+	}
+	stl, ok := pkg.Assets["base_plate.stl"]
+	if !ok || len(stl) != 684 {
+		t.Fatalf("expected embedded base_plate.stl (684 bytes), got ok=%v len=%d", ok, len(stl))
+	}
+	if pkg.Manifest.Model3D != "custom" {
+		t.Fatalf("expected model3D=custom, got %q", pkg.Manifest.Model3D)
+	}
+
+	blob, err := EncodePackageBinary(pkg, true)
+	if err != nil || len(blob) < 60 {
+		t.Fatalf("EncodePackageBinary failed: len=%d err=%v", len(blob), err)
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(blob))
+	if err != nil {
+		t.Fatalf("gzip decode failed: %v", err)
+	}
+	plain, _ := io.ReadAll(gr)
+	if !bytes.Contains(plain, []byte(`"urdf"`)) || !bytes.Contains(plain, []byte(`"base_plate.stl"`)) {
+		t.Fatalf("compressed payload missing urdf or stl assets")
+	}
+}

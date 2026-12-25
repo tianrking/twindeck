@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "eu.w0x7ce.sample.custom-urdf-arm",
+  "name": "自定义 URDF + STL 桌面机械臂",
+  "version": "1.0.0",
+  "category": "动态 URDF / 自定义结构",
+  "model3D": "custom",
+  "description": "演示通过 PC CLI 一键打包 robot.urdf + meshes/base.stl + protocol.lua 热推送到 TwinDeck 手机端",
+  "runtime": "lua",
+  "gatt": {
+    "tx": { "service": "FFE0", "characteristic": "FFE1", "writeType": "withoutResponse" },
+    "rx": { "service": "FFE0", "characteristic": "FFE2", "notify": true }
+  },
+  "pages": [
+    {
+      "id": "main",
+      "title": "自定义 URDF 控制",
+      "icon": "cube.transparent.fill",
+      "widgets": [
+        { "id": "btn_home", "type": "button", "title": "全部回零", "action": "home_all", "target": "tx", "style": "primary" }
+      ]
+    }
+  ]
+}

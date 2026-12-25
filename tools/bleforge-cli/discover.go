@@ -30,29 +30,48 @@ func DiscoverDevices(timeout time.Duration) ([]DiscoveredDevice, error) {
 		return nil, fmt.Errorf("自动 Bonjour 发现当前优先支持 macOS，请直接通过 --target http://<iPhone-IP>:8765 指定")
 	}
 
+	seen := map[string]bool{}
+	var devices []DiscoveredDevice
+	for _, svcType := range []string{"_twindeck._tcp", "_bleforge._tcp"} {
+		found := discoverServiceType(svcType, timeout/2)
+		for _, d := range found {
+			key := fmt.Sprintf("%s:%d", d.IP, d.Port)
+			if !seen[key] {
+				seen[key] = true
+				devices = append(devices, d)
+			}
+		}
+		if len(devices) > 0 {
+			break
+		}
+	}
+	return devices, nil
+}
+
+func discoverServiceType(svcType string, timeout time.Duration) []DiscoveredDevice {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	// 1. Browse _bleforge._tcp instances via macOS dns-sd
-	cmd := exec.CommandContext(ctx, "dns-sd", "-B", "_bleforge._tcp", "local.")
+	cmd := exec.CommandContext(ctx, "dns-sd", "-B", svcType, "local.")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("无法调用 dns-sd: %w", err)
+		return nil
 	}
 
+	dotType := svcType + "."
 	instanceNames := map[string]bool{}
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if !strings.Contains(line, "_bleforge._tcp.") || !strings.Contains(line, "Add") {
+		if !strings.Contains(line, dotType) || !strings.Contains(line, "Add") {
 			continue
 		}
-		idx := strings.Index(line, "_bleforge._tcp.")
+		idx := strings.Index(line, dotType)
 		if idx >= 0 {
-			name := strings.TrimSpace(line[idx+len("_bleforge._tcp."):])
+			name := strings.TrimSpace(line[idx+len(dotType):])
 			if name != "" {
 				instanceNames[name] = true
 			}
@@ -62,23 +81,23 @@ func DiscoverDevices(timeout time.Duration) ([]DiscoveredDevice, error) {
 
 	var devices []DiscoveredDevice
 	for name := range instanceNames {
-		dev, err := resolveDNSSDInstance(name)
+		dev, err := resolveDNSSDInstance(name, svcType)
 		if err != nil {
 			continue
 		}
 		probeHealth(&dev)
 		devices = append(devices, dev)
 	}
-	return devices, nil
+	return devices
 }
 
 var lookupHostPortRe = regexp.MustCompile(`can be reached at\s+([^\s:]+):(\d+)`)
 
-func resolveDNSSDInstance(name string) (DiscoveredDevice, error) {
+func resolveDNSSDInstance(name string, svcType string) (DiscoveredDevice, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "dns-sd", "-L", name, "_bleforge._tcp", "local.")
+	cmd := exec.CommandContext(ctx, "dns-sd", "-L", name, svcType, "local.")
 	out, _ := cmd.CombinedOutput()
 	m := lookupHostPortRe.FindStringSubmatch(string(out))
 	if len(m) < 3 {

@@ -1,12 +1,24 @@
-# BleForge — 可编程、支持全通道热加载的 iOS BLE 上位机
+<p align="center">
+  <img src="docs/twindeck-logo.png" width="128" height="128" alt="TwinDeck Logo" />
+</p>
 
-**BleForge**（Bundle ID: `eu.w0x7ce.bleforge`，测试目标 `eu.w0x7ce.bleforge.tests`）是一套面向机器人与嵌入式智能硬件研发的通用 BLE 调试上位机与 PC 工具链。
+# TwinDeck（孪控台）— 可编程 3D 数字孪生 & 全通道热加载 BLE 硬件工作台
 
-无需针对每款硬件或每次协议修改重新编译上架 iOS App，只需将声明式 UI 清单（`manifest.json`）与协议脚本（**Lua 5.4** 或 **JavaScript**）放进固件代码仓库，即可通过 **局域网实时热重载 / Relay 中继 / MQTT 3.1.1 / 硬件 BLE 自描述 / `.blepkg` 单文件** 任意通道加载到手机，不断开蓝牙连接即时刷新调试界面。
+**TwinDeck**（Bundle ID: `eu.w0x7ce.twindeck`，测试目标 `eu.w0x7ce.twindeck.tests`，内购前缀 `eu.w0x7ce.twindeck.*`）是一套面向机器人、无人载具与嵌入式智能硬件研发的通用 iOS 上位机与 PC 工具链。
+
+无需针对每款硬件或每次协议/结构变更重新编译上架 iOS App，只需将声明式 UI（`manifest.json`）、协议脚本（**Lua 5.4** 或 **JavaScript**）以及**任意自定义 `robot.urdf` + `meshes/*.stl` 3D 网格**放进固件仓库，即可通过 **局域网实时热重载 / Relay 中继 / MQTT 3.1.1 / 硬件 BLE 自描述 / `.tdpkg` 单文件** 实时加载到手机，不断开蓝牙连接即时变身专属 3D 示教器与调试台。
 
 ---
 
 ## 核心特性
+
+1. **通用 URDF + 自定义 STL 动态热加载引擎（终极机械结构抽象）**
+   - 直接解析标准 ROS `robot.urdf` XML 或声明式 `customRig` JSON 连杆树，自动加载随包打包的外部二进制/ASCII `.stl` 网格与基础几何体。
+   - 自动驱动 `revolute`、`continuous`、`prismatic`（直线平移）与 `fixed` 关节，自动生成 3D 可点击示教环、限位/零偏调参面板、单轴锁定 🔒，并内置**任意串联支链通用 SceneKit 树 CCD 逆运动学（IK）**以及 `rotor / wheel / tilt_pod / vehicle` 载具仿真角色。
+   - 内置 **18 套开箱即用模板**：包含 **2 套动态结构示范**（18 自由度 URDF 六足蜘蛛、履带底盘+4轴IK机械臂+平移夹爪复合机器人）、**6 套 NVIDIA 开源机器人**（Franka Panda/FR3、UR10e、Unitree G1/GR00T、Unitree Go2、Allegro Hand、Clearpath Husky）、**7 套 PX4 经典载具**（多旋翼/固定翼/VTOL/直升机/Rover/USV/BlueROV2 + 真 MAVLink v2 `0xFD`）、**3 套通用硬件模板**。
+2. **8 种主流语言原生国际化（i18n）+ StoreKit 2 内购闭环**
+   - 原生 `.lproj`（`Localizable.strings` + `InfoPlist.strings`）完整支持 **简体中文、繁體中文、English、日本語、한국어、Deutsch、Français、Español**，并支持 App 内实时切换界面语言。
+   - 原生 **StoreKit 2** 订阅与买断（`eu.w0x7ce.twindeck.pro.monthly` / `.yearly` / `.lifetime`），含交易签名校验、恢复购买、订阅管理与本地 `TwinDeck.storekit` 沙盒测试配置。
 
 1. **双脚本安全沙盒 + 不断连原子热切换**
    - 内置精简沙盒 **Lua 5.4.7**（支持原生位运算与 `string.pack/unpack`，屏蔽 `os`/`io`/`loadfile`/`dofile`，带指令步数防死循环钩子）与系统原生 **JavaScriptCore**。

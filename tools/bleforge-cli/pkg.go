@@ -15,15 +15,18 @@ import (
 )
 
 type Manifest struct {
-	SchemaVersion int                    `json:"schemaVersion"`
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	Version       string                 `json:"version"`
-	Description   string                 `json:"description,omitempty"`
-	Runtime       string                 `json:"runtime"`
-	DeviceFilter  map[string]any         `json:"deviceFilter,omitempty"`
+	SchemaVersion int                     `json:"schemaVersion"`
+	ID            string                  `json:"id"`
+	Name          string                  `json:"name"`
+	Version       string                  `json:"version"`
+	Category      string                  `json:"category,omitempty"`
+	Model3D       string                  `json:"model3D,omitempty"`
+	CustomRig     map[string]any          `json:"customRig,omitempty"`
+	Description   string                  `json:"description,omitempty"`
+	Runtime       string                  `json:"runtime"`
+	DeviceFilter  map[string]any          `json:"deviceFilter,omitempty"`
 	GATT          map[string]GATTEndpoint `json:"gatt"`
-	Pages         []DashboardPage        `json:"pages"`
+	Pages         []DashboardPage         `json:"pages"`
 }
 
 type GATTEndpoint struct {
@@ -41,12 +44,14 @@ type DashboardPage struct {
 }
 
 type ProfilePackage struct {
-	FormatVersion int      `json:"formatVersion"`
-	Manifest      Manifest `json:"manifest"`
-	Script        string   `json:"script"`
-	Revision      string   `json:"revision"`
-	UpdatedAt     string   `json:"updatedAt"`
-	Source        string   `json:"source"`
+	FormatVersion int               `json:"formatVersion"`
+	Manifest      Manifest          `json:"manifest"`
+	Script        string            `json:"script"`
+	URDF          string            `json:"urdf,omitempty"`
+	Assets        map[string][]byte `json:"assets,omitempty"`
+	Revision      string            `json:"revision"`
+	UpdatedAt     string            `json:"updatedAt"`
+	Source        string            `json:"source"`
 }
 
 func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
@@ -85,11 +90,49 @@ func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
 		return nil, fmt.Errorf("不支持的 runtime: %s（仅支持 lua / js / none）", manifest.Runtime)
 	}
 
+	// Auto-discover optional robot.urdf (or first *.urdf) and STL meshes in root & meshes/
+	var urdfXML string
+	if b, err := os.ReadFile(filepath.Join(dir, "robot.urdf")); err == nil {
+		urdfXML = string(b)
+	} else if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".urdf") {
+				if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
+					urdfXML = string(b)
+					break
+				}
+			}
+		}
+	}
+
+	assets := map[string][]byte{}
+	for _, searchDir := range []string{dir, filepath.Join(dir, "meshes")} {
+		entries, err := os.ReadDir(searchDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if strings.EqualFold(filepath.Ext(e.Name()), ".stl") {
+				if b, err := os.ReadFile(filepath.Join(searchDir, e.Name())); err == nil {
+					assets[e.Name()] = b
+				}
+			}
+		}
+	}
+	if len(assets) == 0 {
+		assets = nil
+	}
+
 	now := time.Now().UTC()
 	return &ProfilePackage{
 		FormatVersion: 1,
 		Manifest:      manifest,
 		Script:        script,
+		URDF:          urdfXML,
+		Assets:        assets,
 		Revision:      now.Format("20060102-150405"),
 		UpdatedAt:     now.Format(time.RFC3339),
 		Source:        source,
@@ -224,24 +267,29 @@ func writeHexArray(sb *strings.Builder, data []byte) {
 
 func ComputeDirFingerprint(dir string) (string, error) {
 	h := sha256.New()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if ext != ".json" && ext != ".lua" && ext != ".js" {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+	for _, searchDir := range []string{dir, filepath.Join(dir, "meshes")} {
+		entries, err := os.ReadDir(searchDir)
 		if err != nil {
+			if searchDir == dir {
+				return "", err
+			}
 			continue
 		}
-		h.Write([]byte(e.Name()))
-		h.Write(data)
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if ext != ".json" && ext != ".lua" && ext != ".js" && ext != ".urdf" && ext != ".xml" && ext != ".stl" {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(searchDir, e.Name()))
+			if err != nil {
+				continue
+			}
+			h.Write([]byte(searchDir + "/" + e.Name()))
+			h.Write(data)
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
