@@ -10,9 +10,9 @@
 
 ## 2. App Store Connect In-App Purchase Setup
 Create Subscription Group **`TwinDeck Pro`** and add these exact Product IDs:
-1. `eu.w0x7ce.twindeck.pro.yearly` — Auto-Renewable Subscription (1 Year) · **¥148 / $19.99** · 7-day Free Trial · Family Sharing ON
-2. `eu.w0x7ce.twindeck.pro.monthly` — Auto-Renewable Subscription (1 Month) · **¥22 / $2.99**
-3. `eu.w0x7ce.twindeck.pro.lifetime` — Non-Consumable · **¥328 / $49.99** · Family Sharing ON
+1. `eu.w0x7ce.twindeck.pro.yearly` — Auto-Renewable Subscription (1 Year) · **¥48 / $6.99** · 7-day Free Trial · Family Sharing ON
+2. `eu.w0x7ce.twindeck.pro.monthly` — Auto-Renewable Subscription (1 Month) · **¥8 / $0.99**
+3. `eu.w0x7ce.twindeck.pro.lifetime` — Non-Consumable · **¥98 / $14.99** · Family Sharing ON
 
 ## 3. URLs for App Store Connect Metadata
 - **Privacy Policy URL**: `https://github.com/tianrking/twindeck/blob/main/PRIVACY.md`

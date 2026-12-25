@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ-84CC16?style=flat-square" alt="URDF STL OBJ" />
   <img src="https://img.shields.io/badge/CLI-Go%20Zero--Deps-00ADD8?style=flat-square&logo=go" alt="Go CLI" />
   <img src="https://img.shields.io/badge/i18n-8%20Languages-10B981?style=flat-square" alt="8 Languages" />
-  <img src="https://img.shields.io/badge/License-MIT-slate?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/License-Non--Commercial%20Only-orange?style=flat-square" alt="Non-Commercial License" />
 </p>
 
 ---
@@ -267,8 +267,39 @@ go build -o twindeck .
 
 ---
 
+## Get TwinDeck & Buy Me a Coffee
+
+You have **two ways** to use TwinDeck:
+
+1. **Build It Yourself (Free for Personal Use)**: Full source code is open in this repository — clone, compile with Xcode, and customize it freely for your **own personal non-commercial use** (see [License](#documentation--licensing) below).
+2. **Buy Me a Coffee → Get TestFlight / App Store Build**: Don't want to manage Xcode signing, or want to support ongoing indie maintenance? Buy me a coffee and I'll send you a **TestFlight** invite — or grab the signed build directly from the App Store!
+
+<table>
+  <tr>
+    <td align="center" width="180">
+      <a href="https://apps.apple.com/app/id6852052174">
+        <img src="docs/appstore-qr.png" width="150" alt="Scan to get TwinDeck on App Store" />
+      </a><br/>
+      <sub><strong>Scan for App Store</strong><br/>(<a href="https://apps.apple.com/app/id6852052174">App ID: 6852052174</a>)</sub>
+    </td>
+    <td valign="middle">
+      <strong>☕ Buy Me a Coffee → Get TestFlight Access</strong>
+      <ul>
+        <li>Support indie development with a cup of coffee and leave your Apple ID email (or reach out via <a href="https://github.com/tianrking/twindeck/issues">GitHub Issues</a> / <code>tienjuiwong@gmail.com</code>) — I'll send you a <strong>TestFlight</strong> invite right away!</li>
+        <li>Or scan the QR code on the left to install directly from the <strong>App Store</strong> (available in 174 countries/regions).</li>
+        <li>Prefer DIY? Clone this repo and build it with Xcode for free personal use.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Documentation & Licensing
 
-- Full manifest schema, Lua/JS scripting API, Channel 2 binary spec & WebSocket protocol: [docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)
+- Full manifest schema, STL/OBJ/URDF mesh spec, Lua 5.4.7 API, Channel 2 binary spec & WebSocket protocol: [docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)
+- 5 runnable sample projects & STL/Lua tutorials: [samples/README.md](samples/README.md)
 - Third-party open-source STL mesh attributions: [BleForge/Resources/Meshes/LICENSES.md](BleForge/Resources/Meshes/LICENSES.md)
-- Licensed under the [MIT License](LICENSE).
+- **License (Non-Commercial Only)**: Licensed under the **[TwinDeck Source-Available Non-Commercial License](LICENSE)**.
+  - ✅ **Allowed**: Building from source, learning, and modifying/extending TwinDeck strictly for **your own personal, non-commercial use**.
+  - ❌ **Not Allowed**: Any commercial use, commercial hardware bundling, paid services, or republishing compiled/modified builds to the App Store or third-party stores without prior written authorization. For commercial licensing, please open an issue or contact `tienjuiwong@gmail.com`.

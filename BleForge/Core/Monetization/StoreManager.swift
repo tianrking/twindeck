@@ -31,13 +31,13 @@ public enum TwinDeckProductID: String, CaseIterable, Identifiable, Sendable {
     public var fallbackSubtitle: String {
         if isChineseLocale {
             switch self {
-            case .proYearly: return "含 7 天免费试用 · 折合 ¥12.3/月 · 家人共享"
+            case .proYearly: return "含 7 天免费试用 · 折合 ¥4.0/月 · 家人共享"
             case .proLifetime: return "一次性买断无续费 · 永久更新 · 家人共享"
             case .proMonthly: return "按月订阅 · 适合短期硬件联调 · 随时取消"
             }
         }
         switch self {
-        case .proYearly: return "7-day free trial · $1.67/mo · Family Sharing"
+        case .proYearly: return "7-day free trial · $0.58/mo · Family Sharing"
         case .proLifetime: return "One-time payment · No renewals · Family Sharing"
         case .proMonthly: return "Billed monthly · Cancel anytime"
         }
@@ -46,15 +46,15 @@ public enum TwinDeckProductID: String, CaseIterable, Identifiable, Sendable {
     public var fallbackPrice: String {
         if isChineseLocale {
             switch self {
-            case .proYearly: return "¥148"
-            case .proLifetime: return "¥328"
-            case .proMonthly: return "¥22"
+            case .proYearly: return "¥48"
+            case .proLifetime: return "¥98"
+            case .proMonthly: return "¥8"
             }
         }
         switch self {
-        case .proYearly: return "$19.99"
-        case .proLifetime: return "$49.99"
-        case .proMonthly: return "$2.99"
+        case .proYearly: return "$6.99"
+        case .proLifetime: return "$14.99"
+        case .proMonthly: return "$0.99"
         }
     }
 
@@ -76,13 +76,13 @@ public enum TwinDeckProductID: String, CaseIterable, Identifiable, Sendable {
     public var badgeText: String? {
         if isChineseLocale {
             switch self {
-            case .proYearly: return "省 44%"
+            case .proYearly: return "省 41%"
             case .proLifetime: return "一次买断"
             case .proMonthly: return nil
             }
         }
         switch self {
-        case .proYearly: return "Save 44%"
+        case .proYearly: return "Save 41%"
         case .proLifetime: return "One-Time"
         case .proMonthly: return nil
         }

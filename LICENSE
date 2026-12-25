@@ -1,17 +1,40 @@
-MIT License
+TwinDeck Source-Available Non-Commercial License (Personal Use Only)
 
-Copyright (c) 2026 tianrking (TwinDeck)
+Copyright (c) 2026 Tianrui Wang (tianrking / TwinDeck)
+All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Permitted Non-Commercial Personal Use
+Permission is hereby granted, free of charge, to any individual to obtain a copy
+of this software and associated documentation files (the "Software"), solely for
+personal, educational, research, and non-commercial use, including:
+  (a) Cloning, reading, and studying the source code;
+  (b) Building and compiling the Software locally (e.g., via Xcode or Go CLI)
+      for installation and use on your own personal devices;
+  (c) Modifying and creating derivative works strictly for your own personal,
+      non-commercial use.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Prohibited Commercial Uses
+WITHOUT PRIOR WRITTEN COMMERCIAL LICENSE FROM THE COPYRIGHT HOLDER, YOU MAY NOT:
+  (a) Use the Software, in whole or in part, for any commercial purpose,
+      commercial product, paid service, or internal commercial/enterprise
+      production workflow;
+  (b) Repackage, rebrand, redistribute, or publish compiled binaries or
+      modified versions of the Software to the Apple App Store, TestFlight for
+      external commercial users, or any third-party app store or distribution
+      channel;
+  (c) Bundle, ship, or sell the Software (or derivative works) as companion
+      software for commercial hardware, robots, drones, or IoT products;
+  (d) Remove, obscure, or alter any copyright notices, attribution notices, or
+      this license text.
 
+3. Commercial Licensing
+If you or your organization wish to use TwinDeck commercially, integrate it into
+commercial robotics/hardware products, or distribute customized builds to
+customers, please contact the copyright holder via GitHub Issues
+(https://github.com/tianrking/twindeck/issues) or email (tienjuiwong@gmail.com)
+to obtain a separate commercial license.
+
+4. Disclaimer of Warranty & Limitation of Liability
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -22,5 +45,8 @@ SOFTWARE.
 
 ---
 Third-Party Notices:
-- Lua 5.4.7 (`ThirdParty/CLua/`) is licensed under the MIT License (Copyright © 1994–2024 Lua.org, PUC-Rio).
-- Bundled official open-source robot/vehicle STL meshes (`BleForge/Resources/Meshes/`) retain their respective upstream open-source licenses (Apache-2.0 / BSD-3-Clause); see `BleForge/Resources/Meshes/LICENSES.md`.
+- Lua 5.4.7 (`ThirdParty/CLua/`) is licensed under the MIT License
+  (Copyright © 1994–2024 Lua.org, PUC-Rio).
+- Bundled official open-source robot/vehicle STL meshes
+  (`BleForge/Resources/Meshes/`) retain their respective upstream open-source
+  licenses (Apache-2.0 / BSD-3-Clause); see `BleForge/Resources/Meshes/LICENSES.md`.

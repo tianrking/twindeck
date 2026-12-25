@@ -504,9 +504,12 @@ public struct ProPaywallSheet: View {
                 Section(isChinese ? "订阅与买断说明" : "Subscription & Purchase Terms") {
                     Text(L10n.t("paywall.legal"))
                         .font(.caption)
+                    let yearlyPrice = store.product(for: .proYearly)?.displayPrice ?? TwinDeckProductID.proYearly.fallbackPrice
+                    let monthlyPrice = store.product(for: .proMonthly)?.displayPrice ?? TwinDeckProductID.proMonthly.fallbackPrice
+                    let lifetimePrice = store.product(for: .proLifetime)?.displayPrice ?? TwinDeckProductID.proLifetime.fallbackPrice
                     Text(isChinese
-                         ? "• 年度专业版（¥148/年）含 7 天免费试用与家庭共享，试用结束前 24 小时可随时取消不扣费。\n• 月度灵活版（¥22/月）按月自动续费，适合短期项目联调。\n• 永久买断版（¥328）一次付费、支持家人共享、无任何后续订阅扣费。"
-                         : "• Yearly Pro ($19.99/yr) includes a 7-day free trial and Family Sharing.\n• Monthly Pro ($2.99/mo) renews monthly and can be canceled anytime.\n• Lifetime Pro ($49.99) is a one-time non-consumable purchase with Family Sharing.")
+                         ? "• 年度专业版（\(yearlyPrice)/年）含 7 天免费试用与家庭共享，试用结束前 24 小时可随时取消不扣费。\n• 月度灵活版（\(monthlyPrice)/月）按月自动续费，适合短期项目联调。\n• 永久买断版（\(lifetimePrice)）一次付费、支持家人共享、无任何后续订阅扣费。"
+                         : "• Yearly Pro (\(yearlyPrice)/yr) includes a 7-day free trial and Family Sharing.\n• Monthly Pro (\(monthlyPrice)/mo) renews monthly and can be canceled anytime.\n• Lifetime Pro (\(lifetimePrice)) is a one-time non-consumable purchase with Family Sharing.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

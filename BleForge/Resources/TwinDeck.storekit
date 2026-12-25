@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions" : [],
   "products" : [
     {
-      "displayPrice" : "328",
+      "displayPrice" : "14.99",
       "familyShareable" : true,
       "internalID" : "TD_PRO_LIFETIME_01",
       "localizations" : [
@@ -29,11 +29,11 @@
     }
   ],
   "settings" : {
-    "_applicationInternalID" : "6740000001",
+    "_applicationInternalID" : "6852052174",
     "_developerTeamID" : "K27V85YAPH",
     "_failTransactionsEnabled" : false,
-    "_locale" : "zh_CN",
-    "_storefront" : "CHN",
+    "_locale" : "en_US",
+    "_storefront" : "USA",
     "_storeKitErrors" : [
       { "current" : null, "enabled" : false, "name" : "Load Products" },
       { "current" : null, "enabled" : false, "name" : "Purchase" },
@@ -66,7 +66,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "22",
+          "displayPrice" : "0.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "TD_PRO_MONTHLY_01",
@@ -92,7 +92,7 @@
         {
           "adHocOffers" : [],
           "codeOffers" : [],
-          "displayPrice" : "148",
+          "displayPrice" : "6.99",
           "familyShareable" : true,
           "groupNumber" : 1,
           "internalID" : "TD_PRO_YEARLY_01",
@@ -103,12 +103,12 @@
           },
           "localizations" : [
             {
-              "description" : "Best value (Save 44%) with 7-day free trial & Family Sharing. Full 120+ URDF/STL Hub, Relay/MQTT & WS Bridge.",
+              "description" : "Best value (Save 41%) with 7-day free trial & Family Sharing. Full 120+ URDF/STL Hub, Relay/MQTT & WS Bridge.",
               "displayName" : "TwinDeck Pro Yearly",
               "locale" : "en_US"
             },
             {
-              "description" : "最受欢迎（立省 44%，折合 ¥12.3/月），含 7 天免费试用与家人共享：完整解锁 120+ 社区模型与全通道研发套件。",
+              "description" : "最受欢迎（立省 41%，折合 ¥4.0/月），含 7 天免费试用与家人共享：完整解锁 120+ 社区模型与全通道研发套件。",
               "displayName" : "TwinDeck Pro 年度会员",
               "locale" : "zh_CN"
             }

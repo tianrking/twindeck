@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ-84CC16?style=flat-square" alt="URDF STL OBJ" />
   <img src="https://img.shields.io/badge/CLI-Go%20Zero--Deps-00ADD8?style=flat-square&logo=go" alt="Go CLI" />
   <img src="https://img.shields.io/badge/i18n-8%20Languages-10B981?style=flat-square" alt="8 Languages" />
-  <img src="https://img.shields.io/badge/License-MIT-slate?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/License-%E4%BB%85%E9%99%90%E9%9D%9E%E5%95%86%E4%B8%9A%E8%87%AA%E7%94%A8-orange?style=flat-square" alt="仅限非商业自用许可" />
 </p>
 
 ---
@@ -111,7 +111,7 @@
 ### 4. 双脚本安全沙盒、8 语言国际化、StoreKit 2 与全局设置中心
 - **安全沙盒**：精简 **Lua 5.4.7**（禁用 `os`/`io`/`loadfile`/`dofile`，带指令步数防死循环钩子，内置 `crc16`/`crc8`/`crc16_mavlink`）+ 原生 **JavaScriptCore**，热重载出错自动回滚保留旧版。
 - **8 种主流语言原生 i18n**：完整 `.lproj` 支持 **简体中文、繁體中文、English、日本語、한국어、Deutsch、Français、Español**，应用内实时无重启切换。
-- **StoreKit 2 内购闭环**：`eu.w0x7ce.twindeck.pro.yearly`（¥148/年，省 44% 含 7 天试用）/ `.monthly`（¥22/月）/ `.lifetime`（¥328 永久买断），内置 `TwinDeck.storekit` 本地沙盒测试配置。
+- **StoreKit 2 内购闭环**：支持 `eu.w0x7ce.twindeck.pro.yearly` / `.monthly` / `.lifetime` 及 7 天免费试用与家人共享，内置 `TwinDeck.storekit` 本地沙盒测试配置。
 
 ---
 
@@ -236,8 +236,39 @@ go build -o twindeck .
 
 ---
 
-## 文档与开源许可
+## 获取方式、请我喝一杯咖啡（Buy Me a Coffee）与自编译说明
 
-- 完整配置 Schema、脚本 API、通道 2 二进制帧头与 WebSocket 协议详见 [docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)
+你可以通过以下**两种方式**使用 TwinDeck：
+
+1. **自己编译与二次开发自用（免费）**：完整源码开放，Clone 后使用 Xcode 即可直接编译安装到你自己的 iPhone / iPad，并可按需求自由二次开发**供个人非商业自用**（详见下方许可协议）。
+2. **请我喝一杯咖啡 → 获取 TestFlight / App Store 正式版**：不想折腾 Xcode 签名，或者想支持独立开发者持续维护更新，请我喝一杯咖啡我就把 **TestFlight** 邀请发给你，也可以直接扫码从 App Store 下载体验！
+
+<table>
+  <tr>
+    <td align="center" width="180">
+      <a href="https://apps.apple.com/app/id6852052174">
+        <img src="docs/appstore-qr.png" width="150" alt="扫码获取 TwinDeck App Store 版" />
+      </a><br/>
+      <sub><strong>扫码直达 App Store</strong><br/>(<a href="https://apps.apple.com/app/id6852052174">App ID: 6852052174</a>)</sub>
+    </td>
+    <td valign="middle">
+      <strong>☕ Buy Me a Coffee · 请我喝一杯咖啡送 TestFlight</strong>
+      <ul>
+        <li>请我喝一杯咖啡并备注你的 Apple ID 邮箱（或通过 <a href="https://github.com/tianrking/twindeck/issues">GitHub Issues</a> / <code>tienjuiwong@gmail.com</code> 联系我），即可收到 <strong>TestFlight</strong> 邀请链接！</li>
+        <li>也可以直接用 iPhone / iPad 扫描左侧二维码，从 <strong>App Store</strong> 下载安装（覆盖海外 174 个国家/地区）。</li>
+        <li>喜欢自己动手的话，随时拉取本仓库源码用 Xcode 免费编译自用。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 文档与开源许可（严禁商用）
+
+- 完整配置 Schema、STL/OBJ/URDF 网格规范、Lua 5.4.7 API、通道 2 二进制帧头与 WebSocket 协议详见 [docs/PROFILE_SPEC.md](docs/PROFILE_SPEC.md)
+- 5 套完整可运行示例工程与 STL/Lua 教程详见 [samples/README.zh-CN.md](samples/README.zh-CN.md)
 - 内置官方开源机器人 STL 网格版权归属详见 [BleForge/Resources/Meshes/LICENSES.md](BleForge/Resources/Meshes/LICENSES.md)
-- 本项目基于 [MIT License](LICENSE) 开源。
+- **许可协议（禁止商用，仅限个人自用）**：本项目采用 **[TwinDeck 非商业个人自用许可协议](LICENSE)**：
+  - ✅ **允许**：个人学习、研究、使用 Xcode 自行编译安装到个人设备，以及基于源码进行**个人非商业二次开发自用**；
+  - ❌ **严禁**：未经作者书面授权的任何商业用途，包括但不限于直接或修改后重新打包上架 App Store / 第三方商店、作为商业硬件/机器人配套 App 对外分发销售、用于商业付费服务或去除版权声明。如需企业或商业授权，请通过 GitHub Issues 或邮件 `tienjuiwong@gmail.com` 联系作者。
