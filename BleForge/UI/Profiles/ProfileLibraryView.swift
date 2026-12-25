@@ -6,6 +6,43 @@ public struct ProfileLibraryView: View {
     @State private var showImporter = false
     @State private var editingPackage: ProfilePackage?
     @State private var importError: String?
+    @State private var searchText: String = ""
+
+    private var groupedProfiles: [(category: String, items: [ProfilePackage])] {
+        let filtered = coordinator.profiles.filter { pkg in
+            guard !searchText.isEmpty else { return true }
+            let q = searchText.lowercased()
+            return pkg.manifest.name.lowercased().contains(q)
+                || pkg.manifest.id.lowercased().contains(q)
+                || (pkg.manifest.category?.lowercased().contains(q) ?? false)
+                || (pkg.manifest.description?.lowercased().contains(q) ?? false)
+        }
+
+        let order = ["自定义 / 热加载", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+        var buckets: [String: [ProfilePackage]] = [:]
+        for pkg in filtered {
+            let cat: String
+            if pkg.source != .builtin {
+                cat = "自定义 / 热加载"
+            } else {
+                cat = pkg.manifest.category ?? "基础与通用"
+            }
+            buckets[cat, default: []].append(pkg)
+        }
+
+        var result: [(String, [ProfilePackage])] = []
+        for key in order {
+            if let items = buckets.removeValue(forKey: key), !items.isEmpty {
+                result.append((key, items))
+            }
+        }
+        for key in buckets.keys.sorted() {
+            if let items = buckets[key], !items.isEmpty {
+                result.append((key, items))
+            }
+        }
+        return result
+    }
 
     public var body: some View {
         NavigationStack {
@@ -34,9 +71,11 @@ public struct ProfileLibraryView: View {
                     }
                 }
 
-                Section("已加载的配置方案 (\(coordinator.profiles.count))") {
-                    ForEach(coordinator.profiles) { pkg in
-                        profileRow(pkg)
+                ForEach(groupedProfiles, id: \.category) { group in
+                    Section("\(group.category) (\(group.items.count))") {
+                        ForEach(group.items) { pkg in
+                            profileRow(pkg)
+                        }
                     }
                 }
 
@@ -61,6 +100,7 @@ public struct ProfileLibraryView: View {
                 }
             }
             .navigationTitle("配置库")
+            .searchable(text: $searchText, prompt: "搜索 NVIDIA / PX4 / 机械臂 / 人形 / 四足 / 潜航器")
             .fileImporter(
                 isPresented: $showImporter,
                 allowedContentTypes: [.bleForgeProfile, .json, .data],

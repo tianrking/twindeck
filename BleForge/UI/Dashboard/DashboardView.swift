@@ -41,18 +41,28 @@ public struct DashboardView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        ForEach(coordinator.profiles) { pkg in
-                            Button {
-                                coordinator.applyHotReload(pkg)
-                            } label: {
-                                Label(
-                                    pkg.manifest.name,
-                                    systemImage: pkg.manifest.id == coordinator.activePackage.manifest.id ? "checkmark.circle.fill" : "doc.text"
-                                )
+                        let groups = Dictionary(grouping: coordinator.profiles) { pkg in
+                            pkg.source != .builtin ? "自定义 / 热加载" : (pkg.manifest.category ?? "基础与通用")
+                        }
+                        let order = ["自定义 / 热加载", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+                        ForEach(order, id: \.self) { cat in
+                            if let list = groups[cat], !list.isEmpty {
+                                Section(cat) {
+                                    ForEach(list) { pkg in
+                                        Button {
+                                            coordinator.applyHotReload(pkg)
+                                        } label: {
+                                            Label(
+                                                pkg.manifest.name,
+                                                systemImage: pkg.manifest.id == coordinator.activePackage.manifest.id ? "checkmark.circle.fill" : "doc.text"
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     } label: {
-                        Label("切换配置", systemImage: "square.stack.3d.up")
+                        Label("切换模型", systemImage: "square.stack.3d.up")
                     }
                 }
             }

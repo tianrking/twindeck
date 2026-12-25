@@ -274,6 +274,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var version: String
+    public var category: String?
     public var description: String?
     public var runtime: ScriptRuntimeKind
     public var deviceFilter: DeviceFilter?
@@ -285,6 +286,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         id: String,
         name: String,
         version: String = "1.0.0",
+        category: String? = nil,
         description: String? = nil,
         runtime: ScriptRuntimeKind = .lua,
         deviceFilter: DeviceFilter? = nil,
@@ -295,6 +297,7 @@ public struct ProfileManifest: Codable, Equatable, Identifiable, Sendable {
         self.id = id
         self.name = name
         self.version = version
+        self.category = category
         self.description = description
         self.runtime = runtime
         self.deviceFilter = deviceFilter

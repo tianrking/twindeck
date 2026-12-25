@@ -4,7 +4,9 @@ import XCTest
 final class RoboticsAndPX4Tests: XCTestCase {
     func testAllBuiltinRoboticsAndPX4TemplatesValidateAndCompile() throws {
         let all = BuiltinTemplates.all()
-        XCTAssertGreaterThanOrEqual(all.count, 9)
+        XCTAssertEqual(all.count, 16)
+        XCTAssertEqual(NvidiaRobotTemplates.all().count, 6)
+        XCTAssertEqual(RoboticsAndPX4Templates.all().count, 7)
 
         let container = RuntimeContainer()
         for pkg in all {
@@ -16,6 +18,16 @@ final class RoboticsAndPX4Tests: XCTestCase {
                 XCTFail("Template \(pkg.manifest.id) failed to compile/load: \(err)")
             }
         }
+    }
+
+    func testPX4ServoCommandEncodingForFixedWingAndUUV() throws {
+        let runtime = RuntimeContainer()
+        _ = runtime.hotSwap(package: RoboticsAndPX4Templates.px4UUVSubmarine())
+        guard let servoCmd = try runtime.encode(action: "px4_servo", value: .object(["joint": .string("s7"), "value": .double(1750)]), state: [:]) else {
+            return XCTFail("Expected MAVLink v2 DO_SET_SERVO frame")
+        }
+        XCTAssertEqual(servoCmd.bytes.first, 0xFD)
+        XCTAssertEqual(servoCmd.bytes[7], 76) // COMMAND_LONG
     }
 
     func testPX4MavlinkV2EndToEndWithMockFlightController() throws {

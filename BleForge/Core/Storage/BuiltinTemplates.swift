@@ -2,7 +2,9 @@ import Foundation
 
 public enum BuiltinTemplates {
     public static func all() -> [ProfilePackage] {
-        [robotChassisLua(), sensorHubJS(), genericUART()] + RoboticsAndPX4Templates.all()
+        [robotChassisLua(), sensorHubJS(), genericUART()]
+            + NvidiaRobotTemplates.all()
+            + RoboticsAndPX4Templates.all()
     }
 
     /// Template 1: Robot Chassis Controller + IMU/Battery Telemetry (Lua 5.4 + CRC16)
@@ -12,6 +14,7 @@ public enum BuiltinTemplates {
             id: "eu.w0x7ce.template.robot-chassis-lua",
             name: "机器人底盘调试台 (Lua 5.4)",
             version: "1.0.0",
+            category: "基础与通用",
             description: "差速机器人遥控、PID/速度滑块调节、CRC-16 帧编解码与 IMU/电池实时双通道波形",
             runtime: .lua,
             deviceFilter: DeviceFilter(
@@ -155,6 +158,7 @@ public enum BuiltinTemplates {
             id: "eu.w0x7ce.template.sensor-hub-js",
             name: "环境传感器节点 (JS)",
             version: "1.0.0",
+            category: "基础与通用",
             description: "JavaScriptCore 协议解析示例：温湿度监控、采样率调节与报警灯控制",
             runtime: .js,
             deviceFilter: DeviceFilter(
@@ -240,6 +244,7 @@ public enum BuiltinTemplates {
             id: "eu.w0x7ce.template.nus-uart",
             name: "通用串口透传 (NUS 免脚本)",
             version: "1.0.0",
+            category: "基础与通用",
             description: "纯 JSON 声明式配置，无需写任何脚本即可调试 Nordic UART 透传模块",
             runtime: .none,
             deviceFilter: DeviceFilter(
