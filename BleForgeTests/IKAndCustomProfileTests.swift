@@ -57,9 +57,11 @@ final class IKAndCustomProfileTests: XCTestCase {
         let requiredMeshes = [
             "panda_link0", "panda_link7", "panda_hand", "panda_finger",
             "ur10_base", "ur10_upperarm", "ur10_wrist3",
-            "go2_base", "go2_thigh", "go2_calf",
-            "g1_pelvis", "g1_torso", "g1_head", "g1_l_knee",
-            "px4_iris", "px4_prop", "px4_plane_body", "px4_vtol_wing", "px4_boat", "px4_bluerov2"
+            "go2_base", "go2_thigh", "go2_calf", "go2_foot",
+            "g1_pelvis", "g1_torso", "g1_head", "g1_l_hip_roll", "g1_l_hip_yaw", "g1_l_knee", "g1_l_sh_yaw", "g1_l_hand",
+            "allegro_palm", "allegro_link1", "allegro_thumb0", "allegro_tip",
+            "husky_base", "husky_top", "husky_wheel",
+            "px4_iris", "px4_prop", "px4_plane_body", "px4_vtol_wing", "px4_typhoon_body", "px4_boat", "px4_bluerov2"
         ]
         for name in requiredMeshes {
             let node = STLMeshLoader.shared.loadBundled(name: name)

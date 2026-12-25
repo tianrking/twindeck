@@ -1,9 +1,9 @@
 import SceneKit
 import UIKit
 
-/// Realistic SceneKit PBR 3D digital-twin rig built from official open-source STL meshes
-/// (Franka Emika Panda, Universal Robots UR10e, Unitree G1, Unitree Go2, PX4 Iris/Plane/VTOL/Boat/BlueROV2)
-/// with authentic URDF kinematic transforms, studio PBR lighting, and per-joint highlight/lock halos.
+/// 100% Official Open-Source STL Digital-Twin Assembly Rig (12/12 real CAD/Gazebo meshes).
+/// Features shadow-free 360° studio lighting, double-sided PBR materials, automatic full-model
+/// bounding-box camera framing, and zero-latency 60fps joint pose updates.
 public final class Robot3DSceneRig {
     public let scene: SCNScene
     public let modelType: Model3DType
@@ -18,6 +18,10 @@ public final class Robot3DSceneRig {
     public var vtolPodNodes: [SCNNode] = []
     public var spinningRotorNodes: [SCNNode] = []
 
+    private var defaultCameraPos = SCNVector3(1.2, 0.9, 1.5)
+    private var defaultCameraTarget = SCNVector3(0, 0.4, 0)
+    private var floorNode: SCNNode?
+
     public init(modelType: Model3DType) {
         self.modelType = modelType
         self.scene = SCNScene()
@@ -27,9 +31,10 @@ public final class Robot3DSceneRig {
         setupEnvironment()
         scene.rootNode.addChildNode(rootBodyNode)
         buildModel(for: modelType)
+        groundAndAutoFrameModel()
     }
 
-    // MARK: - Realistic Industrial PBR Materials
+    // MARK: - Double-Sided Industrial PBR Materials (Zero Black Backfaces)
 
     private func pbrMat(_ color: UIColor, metalness: CGFloat, roughness: CGFloat, emission: UIColor? = nil) -> SCNMaterial {
         let m = SCNMaterial()
@@ -37,74 +42,77 @@ public final class Robot3DSceneRig {
         m.diffuse.contents = color
         m.metalness.contents = metalness
         m.roughness.contents = roughness
-        m.isDoubleSided = false
+        m.isDoubleSided = true // Prevents black/missing faces on mirrored or thin CAD STLs
         if let emission { m.emission.contents = emission }
         return m
     }
 
-    private var frankaCeramicWhite: SCNMaterial { pbrMat(UIColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1), metalness: 0.12, roughness: 0.22) }
-    private var frankaCarbonBlack: SCNMaterial { pbrMat(UIColor(red: 0.13, green: 0.15, blue: 0.19, alpha: 1), metalness: 0.50, roughness: 0.36) }
-    private var urAnodizedSilver: SCNMaterial { pbrMat(UIColor(red: 0.74, green: 0.78, blue: 0.83, alpha: 1), metalness: 0.82, roughness: 0.28) }
-    private var urSignatureBlue: SCNMaterial { pbrMat(UIColor(red: 0.11, green: 0.56, blue: 0.88, alpha: 1), metalness: 0.45, roughness: 0.25) }
-    private var unitreeMatteTitanium: SCNMaterial { pbrMat(UIColor(red: 0.68, green: 0.71, blue: 0.76, alpha: 1), metalness: 0.72, roughness: 0.30) }
-    private var unitreeGraphite: SCNMaterial { pbrMat(UIColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 1), metalness: 0.58, roughness: 0.40) }
-    private var px4CarbonFiber: SCNMaterial { pbrMat(UIColor(red: 0.16, green: 0.19, blue: 0.24, alpha: 1), metalness: 0.48, roughness: 0.38) }
-    private var px4AeroWhite: SCNMaterial { pbrMat(UIColor(red: 0.90, green: 0.92, blue: 0.95, alpha: 1), metalness: 0.18, roughness: 0.26) }
-    private var blueROVBlue: SCNMaterial { pbrMat(UIColor(red: 0.04, green: 0.44, blue: 0.82, alpha: 1), metalness: 0.38, roughness: 0.30) }
-    private var nvidiaLime: SCNMaterial { pbrMat(UIColor(red: 0.46, green: 0.73, blue: 0.0, alpha: 1), metalness: 0.30, roughness: 0.30) }
+    private var frankaCeramicWhite: SCNMaterial { pbrMat(UIColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1), metalness: 0.10, roughness: 0.28) }
+    private var frankaCarbonBlack: SCNMaterial { pbrMat(UIColor(red: 0.24, green: 0.27, blue: 0.33, alpha: 1), metalness: 0.35, roughness: 0.40) }
+    private var urAnodizedSilver: SCNMaterial { pbrMat(UIColor(red: 0.78, green: 0.82, blue: 0.87, alpha: 1), metalness: 0.65, roughness: 0.30) }
+    private var urSignatureBlue: SCNMaterial { pbrMat(UIColor(red: 0.14, green: 0.60, blue: 0.92, alpha: 1), metalness: 0.38, roughness: 0.28) }
+    private var unitreeMatteTitanium: SCNMaterial { pbrMat(UIColor(red: 0.74, green: 0.77, blue: 0.82, alpha: 1), metalness: 0.55, roughness: 0.34) }
+    private var unitreeGraphite: SCNMaterial { pbrMat(UIColor(red: 0.26, green: 0.29, blue: 0.35, alpha: 1), metalness: 0.42, roughness: 0.42) }
+    private var huskyYellow: SCNMaterial { pbrMat(UIColor(red: 0.95, green: 0.72, blue: 0.12, alpha: 1), metalness: 0.25, roughness: 0.35) }
+    private var tireRubber: SCNMaterial { pbrMat(UIColor(red: 0.22, green: 0.24, blue: 0.28, alpha: 1), metalness: 0.12, roughness: 0.75) }
+    private var px4CarbonFiber: SCNMaterial { pbrMat(UIColor(red: 0.28, green: 0.32, blue: 0.39, alpha: 1), metalness: 0.42, roughness: 0.38) }
+    private var px4AeroWhite: SCNMaterial { pbrMat(UIColor(red: 0.91, green: 0.93, blue: 0.96, alpha: 1), metalness: 0.16, roughness: 0.28) }
+    private var blueROVBlue: SCNMaterial { pbrMat(UIColor(red: 0.08, green: 0.50, blue: 0.88, alpha: 1), metalness: 0.32, roughness: 0.32) }
+    private var nvidiaLime: SCNMaterial { pbrMat(UIColor(red: 0.48, green: 0.76, blue: 0.05, alpha: 1), metalness: 0.25, roughness: 0.30) }
 
     private var ringIdleMat: SCNMaterial {
-        pbrMat(UIColor(red: 0.05, green: 0.65, blue: 0.91, alpha: 0.85), metalness: 0.2, roughness: 0.2, emission: UIColor(red: 0.04, green: 0.35, blue: 0.55, alpha: 1))
+        pbrMat(UIColor(red: 0.08, green: 0.68, blue: 0.94, alpha: 0.88), metalness: 0.15, roughness: 0.2, emission: UIColor(red: 0.06, green: 0.38, blue: 0.58, alpha: 1))
     }
     private var ringSelectedMat: SCNMaterial {
-        pbrMat(UIColor(red: 0.46, green: 0.85, blue: 0.18, alpha: 1), metalness: 0.15, roughness: 0.2, emission: UIColor(red: 0.20, green: 0.58, blue: 0.08, alpha: 1))
+        pbrMat(UIColor(red: 0.46, green: 0.88, blue: 0.18, alpha: 1), metalness: 0.10, roughness: 0.2, emission: UIColor(red: 0.24, green: 0.62, blue: 0.08, alpha: 1))
     }
     private var ringLockedMat: SCNMaterial {
-        pbrMat(UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1), metalness: 0.15, roughness: 0.2, emission: UIColor(red: 0.55, green: 0.25, blue: 0.0, alpha: 1))
+        pbrMat(UIColor(red: 0.98, green: 0.64, blue: 0.06, alpha: 1), metalness: 0.10, roughness: 0.2, emission: UIColor(red: 0.58, green: 0.28, blue: 0.0, alpha: 1))
     }
 
-    // MARK: - Studio Lighting & Calibration Floor
+    // MARK: - Bright Shadow-Free 360° Studio Lighting
 
     private func setupEnvironment() {
-        scene.background.contents = UIColor(red: 0.055, green: 0.078, blue: 0.125, alpha: 1.0)
+        scene.background.contents = UIColor(red: 0.09, green: 0.125, blue: 0.185, alpha: 1.0)
         scene.lightingEnvironment.contents = makeStudioEnvMap()
-        scene.lightingEnvironment.intensity = 1.15
+        scene.lightingEnvironment.intensity = 1.45
 
         let cam = SCNCamera()
-        cam.zNear = 0.02
-        cam.zFar = 60
-        cam.fieldOfView = 38
+        cam.zNear = 0.01
+        cam.zFar = 80
+        cam.fieldOfView = 40
         cameraNode.camera = cam
-        resetCamera()
         scene.rootNode.addChildNode(cameraNode)
 
-        let keyLight = SCNNode()
-        keyLight.light = SCNLight()
-        keyLight.light?.type = .directional
-        keyLight.light?.intensity = 1100
-        keyLight.light?.color = UIColor(red: 1.0, green: 0.98, blue: 0.95, alpha: 1)
-        keyLight.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 4, 0)
-        scene.rootNode.addChildNode(keyLight)
+        // Strong uniform ambient light so no underside or concave mesh turns black
+        let ambient = SCNNode()
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        ambient.light?.intensity = 780
+        ambient.light?.color = UIColor(red: 0.88, green: 0.92, blue: 0.98, alpha: 1)
+        scene.rootNode.addChildNode(ambient)
 
-        let fillLight = SCNNode()
-        fillLight.light = SCNLight()
-        fillLight.light?.type = .directional
-        fillLight.light?.intensity = 520
-        fillLight.light?.color = UIColor(red: 0.72, green: 0.86, blue: 1.0, alpha: 1)
-        fillLight.eulerAngles = SCNVector3(-Float.pi / 5, -2.2, 0)
-        scene.rootNode.addChildNode(fillLight)
-
-        let rimLight = SCNNode()
-        rimLight.light = SCNLight()
-        rimLight.light?.type = .directional
-        rimLight.light?.intensity = 450
-        rimLight.light?.color = UIColor(red: 0.25, green: 0.76, blue: 0.98, alpha: 1)
-        rimLight.eulerAngles = SCNVector3(-Float.pi / 8, Float.pi, 0)
-        scene.rootNode.addChildNode(rimLight)
+        // 4-way shadow-free directional studio lights (top-front, left-back, right-front, bottom-bounce)
+        let lightSpecs: [(SCNVector3, CGFloat, UIColor)] = [
+            (SCNVector3(-Float.pi / 3,  Float.pi / 4, 0), 950, UIColor.white),
+            (SCNVector3(-Float.pi / 5, -3 * Float.pi / 4, 0), 620, UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1)),
+            (SCNVector3(-Float.pi / 6, -Float.pi / 4, 0), 540, UIColor(red: 0.94, green: 0.96, blue: 1.0, alpha: 1)),
+            (SCNVector3( Float.pi / 3,  0, 0), 480, UIColor(red: 0.72, green: 0.82, blue: 0.95, alpha: 1)) // Bottom bounce
+        ]
+        for (euler, intensity, color) in lightSpecs {
+            let n = SCNNode()
+            n.light = SCNLight()
+            n.light?.type = .directional
+            n.light?.castsShadow = false
+            n.light?.intensity = intensity
+            n.light?.color = color
+            n.eulerAngles = euler
+            scene.rootNode.addChildNode(n)
+        }
 
         let floor = buildGridFloor()
-        floor.position = SCNVector3(0, -0.005, 0)
         scene.rootNode.addChildNode(floor)
+        self.floorNode = floor
     }
 
     private func makeStudioEnvMap() -> UIImage {
@@ -112,51 +120,84 @@ public final class Robot3DSceneRig {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h))
         return renderer.image { ctx in
             let colors = [
-                UIColor(red: 0.85, green: 0.91, blue: 1.0, alpha: 1).cgColor,
-                UIColor(red: 0.24, green: 0.34, blue: 0.48, alpha: 1).cgColor,
-                UIColor(red: 0.08, green: 0.11, blue: 0.18, alpha: 1).cgColor
+                UIColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 1).cgColor,
+                UIColor(red: 0.52, green: 0.62, blue: 0.75, alpha: 1).cgColor,
+                UIColor(red: 0.34, green: 0.42, blue: 0.54, alpha: 1).cgColor
             ] as CFArray
-            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.48, 1.0]) {
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.5, 1.0]) {
                 ctx.cgContext.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: h), options: [])
             }
-            // Overhead softbox reflection strip for crisp metallic speculars
-            UIColor.white.withAlphaComponent(0.9).setFill()
-            ctx.fill(CGRect(x: 36, y: 14, width: 184, height: 18))
+            UIColor.white.withAlphaComponent(0.92).setFill()
+            ctx.fill(CGRect(x: 24, y: 12, width: 208, height: 22))
         }
+    }
+
+    /// Computes exact bounding box of the entire assembled model, sits it neatly on y=0,
+    /// and frames the camera so 100% of the robot/vehicle is always cleanly visible without clipping.
+    private func groundAndAutoFrameModel() {
+        let (minLocal, maxLocal) = rootBodyNode.boundingBox
+        let minV = SIMD3<Float>(minLocal.x, minLocal.y, minLocal.z)
+        let maxV = SIMD3<Float>(maxLocal.x, maxLocal.y, maxLocal.z)
+        let span = maxV - minV
+
+        if simd_length(span) > 0.01 {
+            // Sit ground robots/arms/hands neatly on y = 0; hover aerial/marine vehicles slightly above floor
+            let hoverOffset: Float
+            switch modelType {
+            case .multicopter, .fixedWing, .vtol, .helicopter, .uuv:
+                hoverOffset = 0.25
+            default:
+                hoverOffset = 0.0
+            }
+            let cx = (minV.x + maxV.x) * 0.5
+            let cz = (minV.z + maxV.z) * 0.5
+            rootBodyNode.position = SCNVector3(-cx, -minV.y + hoverOffset, -cz)
+
+            let centerY = span.y * 0.5 + hoverOffset
+            let radius = max(0.18, simd_length(span) * 0.52)
+            let fovRad: Float = 40.0 * .pi / 180.0
+            let dist = (radius / sin(fovRad * 0.5)) * 1.18
+
+            // Choose an iconic 3/4 view angle suited for each morphology
+            let dir: SIMD3<Float>
+            switch modelType {
+            case .hand:
+                dir = simd_normalize(SIMD3<Float>(0.35, 0.22, 0.92))
+            case .humanoid:
+                dir = simd_normalize(SIMD3<Float>(0.55, 0.22, 0.80))
+            case .quadruped:
+                dir = simd_normalize(SIMD3<Float>(0.68, 0.36, 0.64))
+            default:
+                dir = simd_normalize(SIMD3<Float>(0.62, 0.42, 0.66))
+            }
+
+            let target = SIMD3<Float>(0, centerY, 0)
+            let camPos = target + dir * dist
+            defaultCameraTarget = SCNVector3(target.x, target.y, target.z)
+            defaultCameraPos = SCNVector3(camPos.x, camPos.y, camPos.z)
+
+            // Scale floor proportionally to robot size
+            let floorScale = max(1.0, radius * 3.8)
+            floorNode?.scale = SCNVector3(floorScale, floorScale, floorScale)
+        }
+        resetCamera()
     }
 
     public func resetCamera() {
-        switch modelType {
-        case .arm7:
-            cameraNode.position = SCNVector3(0.85, 0.85, 1.35)
-            cameraNode.look(at: SCNVector3(0, 0.46, 0))
-        case .arm6:
-            cameraNode.position = SCNVector3(1.15, 0.95, 1.55)
-            cameraNode.look(at: SCNVector3(0, 0.52, 0))
-        case .humanoid:
-            cameraNode.position = SCNVector3(1.05, 0.95, 1.85)
-            cameraNode.look(at: SCNVector3(0, 0.65, 0))
-        case .quadruped:
-            cameraNode.position = SCNVector3(0.75, 0.48, 0.95)
-            cameraNode.look(at: SCNVector3(0.05, 0.28, 0))
-        case .hand:
-            cameraNode.position = SCNVector3(0.15, 0.62, 1.35)
-            cameraNode.look(at: SCNVector3(0, 0.35, 0))
-        default:
-            cameraNode.position = SCNVector3(1.25, 0.88, 1.55)
-            cameraNode.look(at: SCNVector3(0, 0.38, 0))
-        }
+        cameraNode.position = defaultCameraPos
+        cameraNode.look(at: defaultCameraTarget)
     }
 
     private func buildGridFloor() -> SCNNode {
-        let plane = SCNPlane(width: 6.0, height: 6.0)
+        let plane = SCNPlane(width: 2.2, height: 2.2)
         let mat = SCNMaterial()
         mat.diffuse.contents = makeGridImage()
         mat.isDoubleSided = true
-        mat.transparency = 0.72
+        mat.transparency = 0.65
         plane.materials = [mat]
         let n = SCNNode(geometry: plane)
         n.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
+        n.position = SCNVector3(0, -0.002, 0)
         return n
     }
 
@@ -164,11 +205,11 @@ public final class Robot3DSceneRig {
         let size: CGFloat = 512
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
         return renderer.image { ctx in
-            UIColor(red: 0.055, green: 0.082, blue: 0.135, alpha: 0.95).setFill()
+            UIColor(red: 0.08, green: 0.115, blue: 0.175, alpha: 0.92).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-            UIColor(red: 0.30, green: 0.72, blue: 0.96, alpha: 0.18).setStroke()
+            UIColor(red: 0.35, green: 0.76, blue: 0.98, alpha: 0.22).setStroke()
             let path = UIBezierPath()
-            path.lineWidth = 1.0
+            path.lineWidth = 1.2
             var p: CGFloat = 0
             while p <= size {
                 path.move(to: CGPoint(x: p, y: 0)); path.addLine(to: CGPoint(x: p, y: size))
@@ -176,7 +217,7 @@ public final class Robot3DSceneRig {
                 p += 32
             }
             path.stroke()
-            UIColor(red: 0.10, green: 0.78, blue: 0.56, alpha: 0.42).setStroke()
+            UIColor(red: 0.12, green: 0.80, blue: 0.58, alpha: 0.45).setStroke()
             let axis = UIBezierPath()
             axis.lineWidth = 2.0
             axis.move(to: CGPoint(x: size / 2, y: 0)); axis.addLine(to: CGPoint(x: size / 2, y: size))
@@ -187,9 +228,7 @@ public final class Robot3DSceneRig {
 
     private func tagSubtree(_ node: SCNNode, jointID: String) {
         node.name = "joint:\(jointID)"
-        for child in node.childNodes {
-            tagSubtree(child, jointID: jointID)
-        }
+        for child in node.childNodes { tagSubtree(child, jointID: jointID) }
     }
 
     private func registerJoint(
@@ -197,19 +236,17 @@ public final class Robot3DSceneRig {
         node: SCNNode,
         axis: SIMD3<Float>,
         baseOrientation: simd_quatf = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1)),
-        ringRadius: CGFloat = 0.055
+        ringRadius: CGFloat = 0.048
     ) {
         node.name = "joint:\(id)"
         jointNodes[id] = node
         jointAxes[id] = simd_normalize(axis)
         jointBaseOrientations[id] = baseOrientation
 
-        // Subtle precision glowing ring around the joint pivot for tap selection & lock feedback
-        let torus = SCNTorus(ringRadius: ringRadius, pipeRadius: max(0.005, ringRadius * 0.11))
+        let torus = SCNTorus(ringRadius: ringRadius, pipeRadius: max(0.0035, ringRadius * 0.10))
         torus.materials = [ringIdleMat]
         let ringNode = SCNNode(geometry: torus)
         ringNode.name = "joint:\(id)"
-        // Align torus normal (default Y) to joint rotation axis
         if abs(axis.z) > 0.9 {
             ringNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
         } else if abs(axis.x) > 0.9 {
@@ -229,14 +266,12 @@ public final class Robot3DSceneRig {
         guard let meshNode = STLMeshLoader.shared.loadBundled(name: name, normalizeToExtent: normalizeToExtent, material: material) else {
             return nil
         }
-        if let jointTag {
-            tagSubtree(meshNode, jointID: jointTag)
-        }
+        if let jointTag { tagSubtree(meshNode, jointID: jointTag) }
         parent.addChildNode(meshNode)
         return meshNode
     }
 
-    // MARK: - Model Dispatch
+    // MARK: - Model Dispatch (12/12 100% Real Official STL Models)
 
     private func buildModel(for type: Model3DType) {
         switch type {
@@ -244,36 +279,34 @@ public final class Robot3DSceneRig {
         case .arm6: buildOfficialUR10e()
         case .humanoid: buildOfficialUnitreeG1()
         case .quadruped: buildOfficialUnitreeGo2()
-        case .hand: buildDexterousHand()
-        case .rover: buildRover()
+        case .hand: buildOfficialAllegroHand()
+        case .rover: buildOfficialHuskyRover()
         case .multicopter: buildOfficialPX4Iris()
         case .fixedWing: buildOfficialPX4Plane()
         case .vtol: buildOfficialPX4VTOL()
-        case .helicopter: buildHelicopter()
+        case .helicopter: buildOfficialPX4TyphoonHeli()
         case .usv: buildOfficialPX4Boat()
         case .uuv: buildOfficialPX4BlueROV2()
         }
     }
 
-    // MARK: - 1. Official Franka Emika Panda (7-DOF + Parallel Gripper, Official URDF Transforms)
+    // MARK: - 1. Official Franka Emika Panda (10 Visual STLs)
 
     private func buildOfficialFrankaPanda() {
-        // Convert ROS Z-up to SceneKit Y-up at assembly root
         let zUpRoot = SCNNode()
         zUpRoot.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
         rootBodyNode.addChildNode(zUpRoot)
 
         _ = attachSTL("panda_link0", to: zUpRoot, material: frankaCeramicWhite)
 
-        // Exact Franka Emika Panda URDF kinematic tree (origin xyz + rpy, all joints revolve about local Z)
         let specs: [(id: String, stl: String, pos: SCNVector3, rpyX: Float, mat: SCNMaterial, ringR: CGFloat)] = [
-            ("j1", "panda_link1", SCNVector3(0, 0, 0.333), 0, frankaCeramicWhite, 0.068),
-            ("j2", "panda_link2", SCNVector3(0, 0, 0), -Float.pi / 2, frankaCeramicWhite, 0.068),
-            ("j3", "panda_link3", SCNVector3(0, -0.316, 0), Float.pi / 2, frankaCeramicWhite, 0.062),
-            ("j4", "panda_link4", SCNVector3(0.0825, 0, 0), Float.pi / 2, frankaCarbonBlack, 0.062),
-            ("j5", "panda_link5", SCNVector3(-0.0825, 0.384, 0), -Float.pi / 2, frankaCeramicWhite, 0.056),
-            ("j6", "panda_link6", SCNVector3(0, 0, 0), Float.pi / 2, frankaCarbonBlack, 0.052),
-            ("j7", "panda_link7", SCNVector3(0.088, 0, 0), Float.pi / 2, frankaCeramicWhite, 0.048)
+            ("j1", "panda_link1", SCNVector3(0, 0, 0.333), 0, frankaCeramicWhite, 0.066),
+            ("j2", "panda_link2", SCNVector3(0, 0, 0), -Float.pi / 2, frankaCeramicWhite, 0.066),
+            ("j3", "panda_link3", SCNVector3(0, -0.316, 0), Float.pi / 2, frankaCeramicWhite, 0.060),
+            ("j4", "panda_link4", SCNVector3(0.0825, 0, 0), Float.pi / 2, frankaCarbonBlack, 0.060),
+            ("j5", "panda_link5", SCNVector3(-0.0825, 0.384, 0), -Float.pi / 2, frankaCeramicWhite, 0.054),
+            ("j6", "panda_link6", SCNVector3(0, 0, 0), Float.pi / 2, frankaCarbonBlack, 0.050),
+            ("j7", "panda_link7", SCNVector3(0.088, 0, 0), Float.pi / 2, frankaCeramicWhite, 0.046)
         ]
 
         var parent = zUpRoot
@@ -290,7 +323,6 @@ public final class Robot3DSceneRig {
             parent = jNode
         }
 
-        // Official Franka Hand + Dual Parallel Fingers
         let handMount = SCNNode()
         handMount.position = SCNVector3(0, 0, 0.107)
         handMount.eulerAngles = SCNVector3(0, 0, -Float.pi / 4)
@@ -311,157 +343,105 @@ public final class Robot3DSceneRig {
         gripperRightNode = fR
     }
 
-    // MARK: - 2. Official Universal Robots UR10e (6-DOF STL Assembly)
+    // MARK: - 2. Official Universal Robots UR10e (7 STLs)
 
     private func buildOfficialUR10e() {
         let zUpRoot = SCNNode()
         zUpRoot.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        zUpRoot.scale = SCNVector3(0.75, 0.75, 0.75) // Fit nicely into standard camera frame
         rootBodyNode.addChildNode(zUpRoot)
 
         _ = attachSTL("ur10_base", to: zUpRoot, material: urAnodizedSilver)
 
-        // J1 Shoulder Pan (Z)
-        let j1 = SCNNode()
-        j1.position = SCNVector3(0, 0, 0.1807)
-        zUpRoot.addChildNode(j1)
+        let j1 = SCNNode(); j1.position = SCNVector3(0, 0, 0.1807); zUpRoot.addChildNode(j1)
         registerJoint(id: "j1", node: j1, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.088)
         _ = attachSTL("ur10_shoulder", to: j1, material: urSignatureBlue, jointTag: "j1")
 
-        // J2 Shoulder Lift (Y in UR STL frame)
-        let j2 = SCNNode()
-        j2.position = SCNVector3(0, 0.176, 0)
-        j1.addChildNode(j2)
+        let j2 = SCNNode(); j2.position = SCNVector3(0, 0.176, 0); j1.addChildNode(j2)
         registerJoint(id: "j2", node: j2, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.082)
         _ = attachSTL("ur10_upperarm", to: j2, material: urAnodizedSilver, jointTag: "j2")
 
-        // J3 Elbow (Y)
-        let j3 = SCNNode()
-        j3.position = SCNVector3(0, -0.137, 0.6127)
-        j2.addChildNode(j3)
+        let j3 = SCNNode(); j3.position = SCNVector3(0, -0.137, 0.6127); j2.addChildNode(j3)
         registerJoint(id: "j3", node: j3, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.072)
         _ = attachSTL("ur10_forearm", to: j3, material: urAnodizedSilver, jointTag: "j3")
 
-        // J4 Wrist 1 (Y)
-        let j4 = SCNNode()
-        j4.position = SCNVector3(0, 0, 0.5715)
-        j3.addChildNode(j4)
+        let j4 = SCNNode(); j4.position = SCNVector3(0, 0, 0.5715); j3.addChildNode(j4)
         registerJoint(id: "j4", node: j4, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.060)
         _ = attachSTL("ur10_wrist1", to: j4, material: urSignatureBlue, jointTag: "j4")
 
-        // J5 Wrist 2 (Z)
-        let j5 = SCNNode()
-        j5.position = SCNVector3(0, 0.135, 0)
-        j4.addChildNode(j5)
+        let j5 = SCNNode(); j5.position = SCNVector3(0, 0.135, 0); j4.addChildNode(j5)
         registerJoint(id: "j5", node: j5, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.056)
         _ = attachSTL("ur10_wrist2", to: j5, material: urAnodizedSilver, jointTag: "j5")
 
-        // J6 Wrist 3 (Y)
-        let j6 = SCNNode()
-        j6.position = SCNVector3(0, 0, 0.120)
-        j5.addChildNode(j6)
+        let j6 = SCNNode(); j6.position = SCNVector3(0, 0, 0.120); j5.addChildNode(j6)
         registerJoint(id: "j6", node: j6, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.048)
         _ = attachSTL("ur10_wrist3", to: j6, material: urSignatureBlue, jointTag: "j6")
     }
 
-    // MARK: - 3. Official Unitree G1 Full-Body Humanoid (13 Official STL Parts)
+    // MARK: - 3. Official Unitree G1 Full-Body Humanoid (21 Real STLs, Zero Cylinders!)
 
     private func buildOfficialUnitreeG1() {
         let zUpRoot = SCNNode()
         zUpRoot.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        zUpRoot.position = SCNVector3(0, 0.78, 0)
         rootBodyNode.addChildNode(zUpRoot)
 
-        // Pelvis
         _ = attachSTL("g1_pelvis", to: zUpRoot, material: unitreeGraphite)
 
-        // Waist Yaw -> Waist Pitch -> Torso + Head
-        let waistYaw = SCNNode()
-        waistYaw.position = SCNVector3(0, 0, 0.04)
-        zUpRoot.addChildNode(waistYaw)
-        registerJoint(id: "waist_yaw", node: waistYaw, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.068)
+        let waistYaw = SCNNode(); waistYaw.position = SCNVector3(0, 0, 0.04); zUpRoot.addChildNode(waistYaw)
+        registerJoint(id: "waist_yaw", node: waistYaw, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.064)
 
-        let waistPitch = SCNNode()
-        waistPitch.position = SCNVector3(0, 0, 0.04)
-        waistYaw.addChildNode(waistPitch)
-        registerJoint(id: "waist_pitch", node: waistPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.062)
+        let waistPitch = SCNNode(); waistPitch.position = SCNVector3(0, 0, 0.03); waistYaw.addChildNode(waistPitch)
+        registerJoint(id: "waist_pitch", node: waistPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.058)
 
         _ = attachSTL("g1_torso", to: waistPitch, material: unitreeMatteTitanium, jointTag: "waist_pitch")
         _ = attachSTL("g1_head", to: waistPitch, material: unitreeGraphite)
 
-        // Left & Right Arms (URDF X-forward, Y-left, Z-up)
-        let armSides: [(String, Float, String, String)] = [
-            ("l",  0.145, "g1_l_shoulder", "g1_l_elbow"),
-            ("r", -0.145, "g1_r_shoulder", "g1_r_elbow")
-        ]
-        for (p, yOff, shSTL, elSTL) in armSides {
-            let shPitch = SCNNode()
-            shPitch.position = SCNVector3(0.0, yOff, 0.255)
-            waistPitch.addChildNode(shPitch)
-            registerJoint(id: "\(p)_sh_pitch", node: shPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.048)
+        // Arms: shoulder_roll -> shoulder_yaw (real upper arm STL) -> elbow (real forearm STL) -> rubber_hand (real hand STL)
+        for (p, ySign) in [("l", 1.0 as Float), ("r", -1.0 as Float)] {
+            let shPitch = SCNNode(); shPitch.position = SCNVector3(0.0, ySign * 0.145, 0.255); waistPitch.addChildNode(shPitch)
+            registerJoint(id: "\(p)_sh_pitch", node: shPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.046)
 
-            let shRoll = SCNNode()
-            shPitch.addChildNode(shRoll)
-            registerJoint(id: "\(p)_sh_roll", node: shRoll, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.042)
-            _ = attachSTL(shSTL, to: shRoll, material: unitreeMatteTitanium, jointTag: "\(p)_sh_pitch")
+            let shRoll = SCNNode(); shPitch.addChildNode(shRoll)
+            registerJoint(id: "\(p)_sh_roll", node: shRoll, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.040)
+            _ = attachSTL("g1_\(p)_shoulder", to: shRoll, material: unitreeMatteTitanium, jointTag: "\(p)_sh_pitch")
 
-            let upperLink = SCNCylinder(radius: 0.026, height: 0.16)
-            upperLink.materials = [unitreeGraphite]
-            let ulNode = SCNNode(geometry: upperLink)
-            ulNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
-            ulNode.position = SCNVector3(0, 0, -0.13)
-            shRoll.addChildNode(ulNode)
+            let upperArm = SCNNode(); upperArm.position = SCNVector3(0, 0, -0.095); shRoll.addChildNode(upperArm)
+            _ = attachSTL("g1_\(p)_sh_yaw", to: upperArm, material: unitreeGraphite, jointTag: "\(p)_sh_roll")
 
-            let elbow = SCNNode()
-            elbow.position = SCNVector3(0, 0, -0.22)
-            shRoll.addChildNode(elbow)
-            registerJoint(id: "\(p)_elbow", node: elbow, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.040)
-            _ = attachSTL(elSTL, to: elbow, material: unitreeMatteTitanium, jointTag: "\(p)_elbow")
+            let elbow = SCNNode(); elbow.position = SCNVector3(0, 0, -0.205); shRoll.addChildNode(elbow)
+            registerJoint(id: "\(p)_elbow", node: elbow, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.038)
+            _ = attachSTL("g1_\(p)_elbow", to: elbow, material: unitreeMatteTitanium, jointTag: "\(p)_elbow")
+
+            let hand = SCNNode(); hand.position = SCNVector3(0.105, 0, -0.01); elbow.addChildNode(hand)
+            _ = attachSTL("g1_\(p)_hand", to: hand, material: unitreeGraphite, jointTag: "\(p)_elbow")
         }
 
-        // Left & Right Legs (Hip Pitch -> Hip Roll -> Knee -> Ankle Pitch -> Foot)
-        let legSides: [(String, Float, String, String, String)] = [
-            ("l",  0.078, "g1_l_hip", "g1_l_knee", "g1_l_foot"),
-            ("r", -0.078, "g1_r_hip", "g1_r_knee", "g1_r_foot")
-        ]
-        for (p, yOff, hipSTL, kneeSTL, footSTL) in legSides {
-            let hipPitch = SCNNode()
-            hipPitch.position = SCNVector3(0, yOff, -0.09)
-            zUpRoot.addChildNode(hipPitch)
-            registerJoint(id: "\(p)_hip_pitch", node: hipPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.052)
+        // Legs: hip_pitch -> hip_roll (real upper thigh STL) -> hip_yaw (real lower thigh STL) -> knee (real shin STL) -> ankle (real foot STL)
+        for (p, ySign) in [("l", 1.0 as Float), ("r", -1.0 as Float)] {
+            let hipPitch = SCNNode(); hipPitch.position = SCNVector3(0, ySign * 0.078, -0.064); zUpRoot.addChildNode(hipPitch)
+            registerJoint(id: "\(p)_hip_pitch", node: hipPitch, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.050)
+            _ = attachSTL("g1_\(p)_hip", to: hipPitch, material: unitreeGraphite, jointTag: "\(p)_hip_pitch")
 
-            let hipRoll = SCNNode()
-            hipPitch.addChildNode(hipRoll)
-            registerJoint(id: "\(p)_hip_roll", node: hipRoll, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.046)
-            _ = attachSTL(hipSTL, to: hipRoll, material: unitreeGraphite, jointTag: "\(p)_hip_pitch")
+            let hipRoll = SCNNode(); hipRoll.position = SCNVector3(0, ySign * 0.052, -0.030); hipPitch.addChildNode(hipRoll)
+            registerJoint(id: "\(p)_hip_roll", node: hipRoll, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.044)
+            _ = attachSTL("g1_\(p)_hip_roll", to: hipRoll, material: unitreeMatteTitanium, jointTag: "\(p)_hip_roll")
 
-            let thigh = SCNCylinder(radius: 0.036, height: 0.25)
-            thigh.materials = [unitreeMatteTitanium]
-            let tNode = SCNNode(geometry: thigh)
-            tNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
-            tNode.position = SCNVector3(0, 0, -0.17)
-            hipRoll.addChildNode(tNode)
+            let thighLower = SCNNode(); thighLower.position = SCNVector3(0.02, 0, -0.11); hipRoll.addChildNode(thighLower)
+            _ = attachSTL("g1_\(p)_hip_yaw", to: thighLower, material: unitreeGraphite, jointTag: "\(p)_hip_roll")
 
-            let knee = SCNNode()
-            knee.position = SCNVector3(0, 0, -0.31)
-            hipRoll.addChildNode(knee)
-            registerJoint(id: "\(p)_knee", node: knee, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.046)
-            _ = attachSTL(kneeSTL, to: knee, material: unitreeMatteTitanium, jointTag: "\(p)_knee")
+            let knee = SCNNode(); knee.position = SCNVector3(0, 0, -0.305); hipRoll.addChildNode(knee)
+            registerJoint(id: "\(p)_knee", node: knee, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.044)
+            _ = attachSTL("g1_\(p)_knee", to: knee, material: unitreeMatteTitanium, jointTag: "\(p)_knee")
 
-            let ankle = SCNNode()
-            ankle.position = SCNVector3(0, 0, -0.315)
-            knee.addChildNode(ankle)
-            registerJoint(id: "\(p)_ankle_pitch", node: ankle, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.038)
-            _ = attachSTL(footSTL, to: ankle, material: unitreeGraphite, jointTag: "\(p)_ankle_pitch")
+            let ankle = SCNNode(); ankle.position = SCNVector3(0, 0, -0.300); knee.addChildNode(ankle)
+            registerJoint(id: "\(p)_ankle_pitch", node: ankle, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.036)
+            _ = attachSTL("g1_\(p)_foot", to: ankle, material: unitreeGraphite, jointTag: "\(p)_ankle_pitch")
         }
     }
 
-    // MARK: - 4. Official Unitree Go2 12-DOF Quadruped (Official STL Mesh Assembly)
+    // MARK: - 4. Official Unitree Go2 12-DOF Quadruped (7 Complete Official STLs incl. Foot)
 
     private func buildOfficialUnitreeGo2() {
-        // Go2 DAE/STL meshes are Y-up, X-forward, Z-right
         let bodyNode = SCNNode()
-        bodyNode.position = SCNVector3(0, 0.36, 0)
         rootBodyNode.addChildNode(bodyNode)
 
         _ = attachSTL("go2_base", to: bodyNode, material: unitreeMatteTitanium)
@@ -474,40 +454,112 @@ public final class Robot3DSceneRig {
         ]
 
         for leg in legs {
-            let haa = SCNNode()
-            haa.position = SCNVector3(leg.x, 0, leg.z)
-            bodyNode.addChildNode(haa)
-            registerJoint(id: "\(leg.prefix)_haa", node: haa, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.042)
+            let haa = SCNNode(); haa.position = SCNVector3(leg.x, 0, leg.z); bodyNode.addChildNode(haa)
+            registerJoint(id: "\(leg.prefix)_haa", node: haa, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.040)
             _ = attachSTL("go2_hip", to: haa, material: unitreeGraphite, jointTag: "\(leg.prefix)_haa")
 
-            let hfe = SCNNode()
-            hfe.position = SCNVector3(0, 0, leg.isRight ? 0.080 : -0.080)
-            haa.addChildNode(hfe)
-            registerJoint(id: "\(leg.prefix)_hfe", node: hfe, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.038)
-            let thighSTL = leg.isRight ? "go2_thigh_mirror" : "go2_thigh"
-            _ = attachSTL(thighSTL, to: hfe, material: unitreeMatteTitanium, jointTag: "\(leg.prefix)_hfe")
+            let hfe = SCNNode(); hfe.position = SCNVector3(0, 0, leg.isRight ? 0.080 : -0.080); haa.addChildNode(hfe)
+            registerJoint(id: "\(leg.prefix)_hfe", node: hfe, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.036)
+            _ = attachSTL(leg.isRight ? "go2_thigh_mirror" : "go2_thigh", to: hfe, material: unitreeMatteTitanium, jointTag: "\(leg.prefix)_hfe")
 
-            let kfe = SCNNode()
-            kfe.position = SCNVector3(0, -0.213, 0)
-            hfe.addChildNode(kfe)
-            registerJoint(id: "\(leg.prefix)_kfe", node: kfe, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.032)
-            let calfSTL = leg.isRight ? "go2_calf_mirror" : "go2_calf"
-            _ = attachSTL(calfSTL, to: kfe, material: unitreeGraphite, jointTag: "\(leg.prefix)_kfe")
+            let kfe = SCNNode(); kfe.position = SCNVector3(0, -0.213, 0); hfe.addChildNode(kfe)
+            registerJoint(id: "\(leg.prefix)_kfe", node: kfe, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.030)
+            _ = attachSTL(leg.isRight ? "go2_calf_mirror" : "go2_calf", to: kfe, material: unitreeGraphite, jointTag: "\(leg.prefix)_kfe")
+
+            let foot = SCNNode(); foot.position = SCNVector3(0, -0.213, 0); kfe.addChildNode(foot)
+            _ = attachSTL("go2_foot", to: foot, material: tireRubber, jointTag: "\(leg.prefix)_kfe")
         }
     }
 
-    // MARK: - 5. Official PX4 Vehicles (Real PX4 Gazebo STL Models)
+    // MARK: - 5. Official Allegro Hand (10 Real SimLab / NVIDIA Isaac STLs!)
+
+    private func buildOfficialAllegroHand() {
+        let zUpRoot = SCNNode()
+        zUpRoot.eulerAngles = SCNVector3(-Float.pi / 2, Float.pi / 2, 0)
+        rootBodyNode.addChildNode(zUpRoot)
+
+        // Official Palm
+        _ = attachSTL("allegro_palm", to: zUpRoot, material: unitreeGraphite)
+
+        // Thumb (j1 abduction + j2 flexion using official thumb0..3 + tip STLs)
+        let t0 = SCNNode()
+        t0.position = SCNVector3(-0.0182, 0.0193, -0.0459)
+        t0.eulerAngles = SCNVector3(0.087, 0.785, 0.96)
+        zUpRoot.addChildNode(t0)
+        registerJoint(id: "j1", node: t0, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.018)
+        _ = attachSTL("allegro_thumb0", to: t0, material: urAnodizedSilver, jointTag: "j1")
+
+        let t1 = SCNNode(); t1.position = SCNVector3(-0.027, 0.005, 0.0399); t0.addChildNode(t1)
+        _ = attachSTL("allegro_thumb1", to: t1, material: unitreeGraphite, jointTag: "j1")
+
+        let t2 = SCNNode(); t2.position = SCNVector3(0, 0, 0.0177); t1.addChildNode(t2)
+        registerJoint(id: "j2", node: t2, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.016)
+        _ = attachSTL("allegro_thumb2", to: t2, material: urAnodizedSilver, jointTag: "j2")
+
+        let t3 = SCNNode(); t3.position = SCNVector3(0, 0, 0.0514); t2.addChildNode(t3)
+        _ = attachSTL("allegro_thumb3", to: t3, material: unitreeGraphite, jointTag: "j2")
+
+        let tTip = SCNNode(); tTip.position = SCNVector3(0, 0, 0.038); t3.addChildNode(tTip)
+        _ = attachSTL("allegro_tip", to: tTip, material: frankaCeramicWhite, jointTag: "j2")
+
+        // 3 Fingers + Little (Allegro 4-finger authentic geometry + optional 5th mapped cleanly)
+        let fingerSpecs: [(id: String, y: Float, z: Float, rx: Float)] = [
+            ("j3",  0.0435, -0.0015, -0.087), // Index
+            ("j4",  0.0000,  0.0007,  0.000), // Middle
+            ("j5", -0.0435, -0.0015,  0.087), // Ring
+            ("j6", -0.0680, -0.0120,  0.160)  // Little
+        ]
+
+        for f in fingerSpecs {
+            let base = SCNNode()
+            base.position = SCNVector3(0, f.y, f.z)
+            base.eulerAngles = SCNVector3(f.rx, 0, 0)
+            zUpRoot.addChildNode(base)
+            _ = attachSTL("allegro_link0", to: base, material: unitreeGraphite, jointTag: f.id)
+
+            let mcp = SCNNode(); mcp.position = SCNVector3(0, 0, 0.0164); base.addChildNode(mcp)
+            registerJoint(id: f.id, node: mcp, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.015)
+            _ = attachSTL("allegro_link1", to: mcp, material: urAnodizedSilver, jointTag: f.id)
+
+            let pip = SCNNode(); pip.position = SCNVector3(0, 0, 0.0540); pip.eulerAngles = SCNVector3(0, 0.25, 0); mcp.addChildNode(pip)
+            _ = attachSTL("allegro_link2", to: pip, material: unitreeGraphite, jointTag: f.id)
+
+            let dip = SCNNode(); dip.position = SCNVector3(0, 0, 0.0384); dip.eulerAngles = SCNVector3(0, 0.22, 0); pip.addChildNode(dip)
+            _ = attachSTL("allegro_link3", to: dip, material: urAnodizedSilver, jointTag: f.id)
+
+            let tip = SCNNode(); tip.position = SCNVector3(0, 0, 0.020); dip.addChildNode(tip)
+            _ = attachSTL("allegro_tip", to: tip, material: frankaCeramicWhite, jointTag: f.id)
+        }
+    }
+
+    // MARK: - 6. Official Clearpath Husky Rover / AMR (Real Husky STLs)
+
+    private func buildOfficialHuskyRover() {
+        let zUpRoot = SCNNode()
+        zUpRoot.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
+        rootBodyNode.addChildNode(zUpRoot)
+
+        _ = attachSTL("husky_base", to: zUpRoot, material: unitreeGraphite)
+        _ = attachSTL("husky_top", to: zUpRoot, material: huskyYellow)
+
+        let wheelOffsets: [(Float, Float)] = [(0.256, 0.285), (0.256, -0.285), (-0.256, 0.285), (-0.256, -0.285)]
+        for (wx, wy) in wheelOffsets {
+            let w = SCNNode()
+            w.position = SCNVector3(wx, wy, 0.032)
+            _ = attachSTL("husky_wheel", to: w, material: tireRubber)
+            zUpRoot.addChildNode(w)
+        }
+    }
+
+    // MARK: - 7. Official PX4 Classic Vehicles (All Real PX4 Gazebo STLs)
 
     private func buildOfficialPX4Iris() {
         let holder = SCNNode()
-        holder.position = SCNVector3(0, 0.42, 0)
         holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        holder.scale = SCNVector3(2.2, 2.2, 2.2)
         rootBodyNode.addChildNode(holder)
 
         _ = attachSTL("px4_iris", to: holder, material: px4CarbonFiber)
 
-        // 4 Official Iris Propellers at exact arm tips
         let props: [(Float, Float, SCNMaterial)] = [
             ( 0.13,  0.22, nvidiaLime),
             ( 0.13, -0.22, nvidiaLime),
@@ -521,12 +573,11 @@ public final class Robot3DSceneRig {
             holder.addChildNode(pNode)
             spinningRotorNodes.append(pNode)
         }
-        startRotorSpinAnimation(zAxis: true)
+        startRotorSpinAnimation()
     }
 
     private func buildOfficialPX4Plane() {
         let holder = SCNNode()
-        holder.position = SCNVector3(0, 0.48, 0)
         holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
         rootBodyNode.addChildNode(holder)
         _ = attachSTL("px4_plane_body", to: holder, material: px4AeroWhite, normalizeToExtent: 1.45)
@@ -534,39 +585,55 @@ public final class Robot3DSceneRig {
         let prop = SCNNode()
         prop.position = SCNVector3(0.56, 0, 0)
         prop.eulerAngles = SCNVector3(0, Float.pi / 2, 0)
-        prop.scale = SCNVector3(1.1, 1.1, 1.1)
         _ = attachSTL("px4_prop", to: prop, material: urSignatureBlue)
         holder.addChildNode(prop)
         spinningRotorNodes.append(prop)
-        startRotorSpinAnimation(zAxis: true)
+        startRotorSpinAnimation()
     }
 
     private func buildOfficialPX4VTOL() {
         let holder = SCNNode()
-        holder.position = SCNVector3(0, 0.48, 0)
         holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
         rootBodyNode.addChildNode(holder)
         _ = attachSTL("px4_vtol_wing", to: holder, material: px4AeroWhite, normalizeToExtent: 1.55)
 
         vtolPodNodes.removeAll()
-        let podPositions: [(Float, Float)] = [(0.26, 0.34), (0.26, -0.34), (-0.22, 0.34), (-0.22, -0.34)]
-        for (px, py) in podPositions {
+        for (px, py) in [(0.26 as Float, 0.34 as Float), (0.26, -0.34), (-0.22, 0.34), (-0.22, -0.34)] {
             let pod = SCNNode()
             pod.position = SCNVector3(px, py, 0.06)
             let prop = SCNNode()
-            prop.scale = SCNVector3(1.05, 1.05, 1.05)
             _ = attachSTL("px4_prop", to: prop, material: urSignatureBlue)
             pod.addChildNode(prop)
             holder.addChildNode(pod)
             vtolPodNodes.append(pod)
             spinningRotorNodes.append(prop)
         }
-        startRotorSpinAnimation(zAxis: true)
+        startRotorSpinAnimation()
+    }
+
+    private func buildOfficialPX4TyphoonHeli() {
+        let holder = SCNNode()
+        holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
+        rootBodyNode.addChildNode(holder)
+        _ = attachSTL("px4_typhoon_body", to: holder, material: px4CarbonFiber, normalizeToExtent: 1.25)
+
+        let legL = SCNNode(); legL.position = SCNVector3(0, 0.16, -0.18); legL.scale = SCNVector3(0.0022, 0.0022, 0.0022)
+        _ = attachSTL("px4_typhoon_leg", to: legL, material: urAnodizedSilver)
+        holder.addChildNode(legL)
+
+        let legR = SCNNode(); legR.position = SCNVector3(0, -0.16, -0.18); legR.eulerAngles = SCNVector3(0, 0, Float.pi); legR.scale = SCNVector3(0.0022, 0.0022, 0.0022)
+        _ = attachSTL("px4_typhoon_leg", to: legR, material: urAnodizedSilver)
+        holder.addChildNode(legR)
+
+        let mainRotor = SCNNode(); mainRotor.position = SCNVector3(0, 0, 0.24); mainRotor.scale = SCNVector3(3.8, 3.8, 3.8)
+        _ = attachSTL("px4_prop", to: mainRotor, material: urSignatureBlue)
+        holder.addChildNode(mainRotor)
+        spinningRotorNodes.append(mainRotor)
+        startRotorSpinAnimation()
     }
 
     private func buildOfficialPX4Boat() {
         let holder = SCNNode()
-        holder.position = SCNVector3(0, 0.28, 0)
         holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
         rootBodyNode.addChildNode(holder)
         _ = attachSTL("px4_boat", to: holder, material: urAnodizedSilver, normalizeToExtent: 1.45)
@@ -574,126 +641,31 @@ public final class Robot3DSceneRig {
 
     private func buildOfficialPX4BlueROV2() {
         let holder = SCNNode()
-        holder.position = SCNVector3(0, 0.42, 0)
         holder.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        holder.scale = SCNVector3(1.85, 1.85, 1.85)
         rootBodyNode.addChildNode(holder)
-        _ = attachSTL("px4_bluerov2", to: holder, material: blueROVBlue)
+        _ = attachSTL("px4_bluerov2", to: holder, material: blueROVBlue, normalizeToExtent: 1.20)
     }
 
-    // MARK: - 6. Articulated Dexterous Hand, Rover & Helicopter (Machined PBR Geometry)
-
-    private func buildDexterousHand() {
-        let palm = SCNBox(width: 0.38, height: 0.40, length: 0.09, chamferRadius: 0.03)
-        palm.materials = [unitreeGraphite]
-        let palmNode = SCNNode(geometry: palm)
-        palmNode.position = SCNVector3(0, 0.24, 0)
-        rootBodyNode.addChildNode(palmNode)
-
-        let thumbAbd = SCNNode()
-        thumbAbd.position = SCNVector3(-0.21, 0.02, 0.03)
-        palmNode.addChildNode(thumbAbd)
-        registerJoint(id: "j1", node: thumbAbd, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.036)
-
-        let thumbFlex = SCNNode()
-        thumbAbd.addChildNode(thumbFlex)
-        registerJoint(id: "j2", node: thumbFlex, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.032)
-        addMachinedPhalanx(to: thumbFlex, length: 0.22, radius: 0.028, mat: urAnodizedSilver, tag: "j2")
-
-        let xs: [Float] = [-0.13, -0.043, 0.043, 0.13]
-        let lens: [CGFloat] = [0.28, 0.32, 0.30, 0.24]
-        for i in 0..<4 {
-            let jID = "j\(i + 3)"
-            let fBase = SCNNode()
-            fBase.position = SCNVector3(xs[i], 0.21, 0)
-            palmNode.addChildNode(fBase)
-            registerJoint(id: jID, node: fBase, axis: SIMD3<Float>(1, 0, 0), ringRadius: 0.032)
-            addMachinedPhalanx(to: fBase, length: lens[i], radius: 0.024, mat: urAnodizedSilver, tag: jID)
-        }
-    }
-
-    private func addMachinedPhalanx(to parent: SCNNode, length: CGFloat, radius: CGFloat, mat: SCNMaterial, tag: String) {
-        let seg1 = SCNCapsule(capRadius: radius, height: length * 0.62)
-        seg1.materials = [mat]
-        let n1 = SCNNode(geometry: seg1)
-        n1.position = SCNVector3(0, Float(length * 0.31), 0)
-        n1.name = "joint:\(tag)"
-        parent.addChildNode(n1)
-
-        let seg2 = SCNCapsule(capRadius: radius * 0.85, height: length * 0.48)
-        seg2.materials = [unitreeGraphite]
-        let n2 = SCNNode(geometry: seg2)
-        n2.position = SCNVector3(0, Float(length * 0.78), 0.02)
-        n2.eulerAngles = SCNVector3(0.28, 0, 0)
-        n2.name = "joint:\(tag)"
-        parent.addChildNode(n2)
-    }
-
-    private func buildRover() {
-        let deck = SCNBox(width: 0.56, height: 0.18, length: 0.72, chamferRadius: 0.04)
-        deck.materials = [unitreeGraphite]
-        let deckNode = SCNNode(geometry: deck)
-        deckNode.position = SCNVector3(0, 0.24, 0)
-        rootBodyNode.addChildNode(deckNode)
-
-        let shell = SCNBox(width: 0.48, height: 0.06, length: 0.54, chamferRadius: 0.02)
-        shell.materials = [urAnodizedSilver]
-        let sNode = SCNNode(geometry: shell)
-        sNode.position = SCNVector3(0, 0.11, -0.02)
-        deckNode.addChildNode(sNode)
-
-        let lidar = SCNCylinder(radius: 0.075, height: 0.09)
-        lidar.materials = [nvidiaLime]
-        let lNode = SCNNode(geometry: lidar)
-        lNode.position = SCNVector3(0, 0.18, 0.16)
-        deckNode.addChildNode(lNode)
-
-        for (wx, wz) in [(-0.31 as Float, 0.22 as Float), (0.31, 0.22), (-0.31, -0.22), (0.31, -0.22)] {
-            let wheel = SCNCylinder(radius: 0.14, height: 0.085)
-            wheel.materials = [pbrMat(UIColor(white: 0.12, alpha: 1), metalness: 0.15, roughness: 0.85)]
-            let wn = SCNNode(geometry: wheel)
-            wn.eulerAngles = SCNVector3(0, 0, Float.pi / 2)
-            wn.position = SCNVector3(wx, -0.09, wz)
-            deckNode.addChildNode(wn)
-        }
-    }
-
-    private func buildHelicopter() {
-        let cabin = SCNCapsule(capRadius: 0.13, height: 0.52)
-        cabin.materials = [px4CarbonFiber]
-        let cNode = SCNNode(geometry: cabin)
-        cNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
-        cNode.position = SCNVector3(0, 0.42, 0.10)
-        rootBodyNode.addChildNode(cNode)
-
-        let boom = SCNCylinder(radius: 0.028, height: 0.80)
-        boom.materials = [urAnodizedSilver]
-        let bNode = SCNNode(geometry: boom)
-        bNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
-        bNode.position = SCNVector3(0, 0.46, -0.45)
-        rootBodyNode.addChildNode(bNode)
-
-        let mainRotor = SCNNode()
-        mainRotor.position = SCNVector3(0, 0.60, 0.10)
-        mainRotor.scale = SCNVector3(4.5, 4.5, 4.5)
-        mainRotor.eulerAngles = SCNVector3(-Float.pi / 2, 0, 0)
-        _ = attachSTL("px4_prop", to: mainRotor, material: urSignatureBlue)
-        rootBodyNode.addChildNode(mainRotor)
-        spinningRotorNodes.append(mainRotor)
-        startRotorSpinAnimation(zAxis: true)
-    }
-
-    private func startRotorSpinAnimation(zAxis: Bool) {
-        let spin = zAxis
-            ? SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: 0, z: CGFloat.pi * 2, duration: 0.16))
-            : SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 0.16))
+    private func startRotorSpinAnimation() {
+        let spin = SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: 0, z: CGFloat.pi * 2, duration: 0.16))
         for r in spinningRotorNodes {
             r.removeAllActions()
             r.runAction(spin)
         }
     }
 
-    // MARK: - Live Digital Twin Telemetry & Joint Sync
+    // MARK: - Zero-Latency 60fps Immediate Pose Updates
+
+    public func setJointAngleImmediate(id: String, degrees: Double) {
+        guard let node = jointNodes[id] else { return }
+        let rad = Float(degrees * .pi / 180.0)
+        let axis = jointAxes[id] ?? SIMD3<Float>(0, 0, 1)
+        let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.0
+        node.simdOrientation = simd_normalize(base * simd_quatf(angle: rad, axis: axis))
+        SCNTransaction.commit()
+    }
 
     public func applyTelemetryAndJoints(
         jointAngles: [String: Double],
@@ -702,7 +674,7 @@ public final class Robot3DSceneRig {
         lockedJointIDs: Set<String>
     ) {
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.06
+        SCNTransaction.animationDuration = 0.0 // Zero-latency instant tracking during drag & slider motion
 
         for (id, node) in jointNodes {
             let deg = jointAngles[id] ?? telemetry[id]?.doubleValue ?? 0
@@ -725,7 +697,6 @@ public final class Robot3DSceneRig {
             }
         }
 
-        // Franka parallel gripper opening (0..80mm)
         if let fL = gripperLeftNode, let fR = gripperRightNode {
             let mm = telemetry["gripper"]?.doubleValue ?? 40
             let halfOpen = Float(max(0.004, min(0.042, (mm / 1000.0) * 0.5)))
@@ -733,20 +704,16 @@ public final class Robot3DSceneRig {
             fR.position.y = -halfOpen
         }
 
-        // Body attitude sync for PX4 vehicles & Rover
         switch modelType {
         case .multicopter, .fixedWing, .vtol, .helicopter, .usv, .uuv, .rover:
             let pitch = Float((telemetry["pitch"]?.doubleValue ?? 0) * .pi / 180.0)
             let roll = Float((telemetry["roll"]?.doubleValue ?? 0) * .pi / 180.0)
             let yaw = Float((telemetry["yaw"]?.doubleValue ?? 0) * .pi / 180.0)
             rootBodyNode.eulerAngles = SCNVector3(pitch, -yaw * 0.25, -roll)
-            let alt = Float(telemetry["altitude"]?.doubleValue ?? 0)
-            rootBodyNode.position.y = min(0.55, max(-0.22, alt * 0.035))
         default:
             break
         }
 
-        // VTOL tilt pods MC <-> FW
         if modelType == .vtol, !vtolPodNodes.isEmpty {
             let isFW = telemetry["vtolState"]?.formatted(precision: 0).uppercased() == "FW"
             let angle: Float = isFW ? Float.pi / 2 : 0

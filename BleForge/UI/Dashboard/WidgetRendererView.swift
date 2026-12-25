@@ -139,6 +139,9 @@ public struct WidgetRendererView: View {
                         set: { val in
                             hasInitializedSlider = true
                             localSliderValue = val
+                            if let key = widget.bindKey, !key.isEmpty {
+                                coordinator.telemetryValues[key] = .double(val)
+                            }
                         }
                     ),
                     in: lo...hi,

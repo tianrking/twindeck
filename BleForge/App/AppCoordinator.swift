@@ -24,7 +24,9 @@ public final class AppCoordinator: ObservableObject {
     @Published public var activePackage: ProfilePackage
     @Published public var selectedPageID: String = ""
     @Published public var telemetryValues: [String: AnyValue] = [:]
+    @Published public var liveJointAngles: [String: Double] = [:]
     @Published public var chartSeries: [String: [ChartSample]] = [:]
+    private var lastJointBLESendAt: [String: Date] = [:]
     @Published public var logs: [ConsoleLogEntry] = []
     @Published public var reloadEvents: [HotReloadEvent] = []
     @Published public var activeBanner: HotReloadEvent?
@@ -516,8 +518,13 @@ public final class AppCoordinator: ObservableObject {
 
             if previousID != package.manifest.id {
                 telemetryValues.removeAll()
+                liveJointAngles.removeAll()
                 chartSeries.removeAll()
                 selectedPageID = package.manifest.pages.first?.id ?? ""
+                for j in package.manifest.allJointSpecs() {
+                    let def = j.defaultValue ?? 0
+                    liveJointAngles[j.id] = def
+                }
             } else if !package.manifest.pages.contains(where: { $0.id == selectedPageID }) {
                 selectedPageID = package.manifest.pages.first?.id ?? ""
             }
@@ -569,6 +576,33 @@ public final class AppCoordinator: ObservableObject {
 
     public func clearCharts() {
         chartSeries.removeAll()
+    }
+
+    // MARK: - Zero-Latency 60fps Joint & Slider Sync (Throttled BLE TX)
+
+    public func setJointAngleLive(
+        id: String,
+        bindKey: String?,
+        displayAngle: Double,
+        hardwareAngle: Double? = nil,
+        action: String,
+        target: String,
+        forceSend: Bool = false
+    ) {
+        // Immediate 60fps UI + 3D state update (zero lag)
+        liveJointAngles[id] = displayAngle
+        if let bk = bindKey, !bk.isEmpty {
+            telemetryValues[bk] = .double(displayAngle)
+        }
+
+        // Throttle BLE packet transmission to ~20Hz while always sending final release frame
+        let now = Date()
+        let last = lastJointBLESendAt[id] ?? .distantPast
+        if forceSend || now.timeIntervalSince(last) >= 0.05 {
+            lastJointBLESendAt[id] = now
+            let synthetic = WidgetSpec(id: "live_joint_\(id)", type: .jointGroup, title: id, action: action, target: target)
+            triggerWidget(synthetic, value: .object(["joint": .string(id), "value": .double(hardwareAngle ?? displayAngle)]))
+        }
     }
 
     // MARK: - Widget Dispatch

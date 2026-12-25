@@ -281,14 +281,13 @@ public struct JointGroupWidget: View {
                         ForgeHaptics.medium()
                         for j in joints {
                             let def = j.defaultValue ?? 0
-                            targets[j.id] = def
-                            coordinator.telemetryValues[j.id] = .double(def)
-                            if let bk = j.bindKey {
-                                coordinator.telemetryValues[bk] = .double(def)
-                            }
-                            coordinator.triggerWidget(
-                                widget,
-                                value: .object(["joint": .string(j.id), "value": .double(def)])
+                            coordinator.setJointAngleLive(
+                                id: j.id,
+                                bindKey: j.bindKey,
+                                displayAngle: def,
+                                action: widget.action ?? "set_joint",
+                                target: widget.target ?? "tx",
+                                forceSend: true
                             )
                         }
                     }
@@ -298,9 +297,8 @@ public struct JointGroupWidget: View {
                 }
 
                 ForEach(joints) { joint in
-                    let currentTarget = joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
-                        ?? coordinator.telemetryValues[joint.id]?.doubleValue
-                        ?? targets[joint.id]
+                    let currentTarget = coordinator.liveJointAngles[joint.id]
+                        ?? joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
                         ?? joint.defaultValue
                         ?? 0
                     let feedback = joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
@@ -311,7 +309,7 @@ public struct JointGroupWidget: View {
                             Text(joint.label)
                                 .font(.caption.weight(.semibold))
                             Spacer()
-                            if let fb = feedback {
+                            if coordinator.connectionState.isConnected, let fb = feedback {
                                 Text(String(format: "实际 %.1f%@", fb, unit))
                                     .font(.caption2.monospacedDigit())
                                     .padding(.horizontal, 6)
@@ -320,7 +318,7 @@ public struct JointGroupWidget: View {
                                     .foregroundStyle(ForgeTheme.success)
                                     .clipShape(Capsule())
                             }
-                            Text(String(format: "目标 %.0f%@", currentTarget, unit))
+                            Text(String(format: "目标 %.1f%@", currentTarget, unit))
                                 .font(.caption.monospacedDigit().weight(.bold))
                                 .foregroundStyle(ForgeTheme.accent)
                                 .frame(minWidth: 74, alignment: .trailing)
@@ -328,24 +326,31 @@ public struct JointGroupWidget: View {
 
                         Slider(
                             value: Binding(
-                                get: { currentTarget },
+                                get: { max(joint.min, min(joint.max, currentTarget)) },
                                 set: { val in
-                                    targets[joint.id] = val
-                                    coordinator.telemetryValues[joint.id] = .double(val)
-                                    if let bk = joint.bindKey {
-                                        coordinator.telemetryValues[bk] = .double(val)
-                                    }
+                                    coordinator.setJointAngleLive(
+                                        id: joint.id,
+                                        bindKey: joint.bindKey,
+                                        displayAngle: val,
+                                        action: widget.action ?? "set_joint",
+                                        target: widget.target ?? "tx",
+                                        forceSend: false
+                                    )
                                 }
                             ),
                             in: joint.min...joint.max,
                             step: joint.step ?? 1,
                             onEditingChanged: { editing in
                                 if !editing {
-                                    let val = targets[joint.id] ?? currentTarget
+                                    let val = coordinator.liveJointAngles[joint.id] ?? currentTarget
                                     ForgeHaptics.light()
-                                    coordinator.triggerWidget(
-                                        widget,
-                                        value: .object(["joint": .string(joint.id), "value": .double(val)])
+                                    coordinator.setJointAngleLive(
+                                        id: joint.id,
+                                        bindKey: joint.bindKey,
+                                        displayAngle: val,
+                                        action: widget.action ?? "set_joint",
+                                        target: widget.target ?? "tx",
+                                        forceSend: true
                                     )
                                 }
                             }

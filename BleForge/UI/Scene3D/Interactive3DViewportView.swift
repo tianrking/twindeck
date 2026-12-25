@@ -205,11 +205,17 @@ public struct Interactive3DViewportView: View {
                     get: { max(tuning.minLimit, min(tuning.maxLimit, current)) },
                     set: { newVal in
                         guard !isLocked else { return }
-                        applyJointUpdate(spec: spec, newDisplayAngle: newVal, sendNow: true)
+                        applyJointUpdate(spec: spec, newDisplayAngle: newVal, forceSend: false)
                     }
                 ),
                 in: tuning.minLimit...tuning.maxLimit,
-                step: max(0.5, tuning.stepDeg)
+                step: max(0.5, tuning.stepDeg),
+                onEditingChanged: { editing in
+                    if !editing && !isLocked {
+                        let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
+                        applyJointUpdate(spec: spec, newDisplayAngle: cur, forceSend: true)
+                    }
+                }
             )
             .tint(isLocked ? ForgeTheme.warning : ForgeTheme.accent)
             .disabled(isLocked)
@@ -220,7 +226,7 @@ public struct Interactive3DViewportView: View {
                 Button("归零") {
                     guard !isLocked else { return }
                     ForgeHaptics.light()
-                    applyJointUpdate(spec: spec, newDisplayAngle: spec.defaultValue ?? 0, sendNow: true)
+                    applyJointUpdate(spec: spec, newDisplayAngle: spec.defaultValue ?? 0, forceSend: true)
                 }
                 .font(.caption2.weight(.semibold))
                 .buttonStyle(.bordered)
@@ -248,7 +254,7 @@ public struct Interactive3DViewportView: View {
             guard !disabled else { return }
             let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
             ForgeHaptics.light()
-            applyJointUpdate(spec: spec, newDisplayAngle: cur + delta, sendNow: true)
+            applyJointUpdate(spec: spec, newDisplayAngle: cur + delta, forceSend: true)
         }
         .font(.caption2.monospacedDigit().weight(.semibold))
         .buttonStyle(.bordered)
@@ -309,7 +315,7 @@ public struct Interactive3DViewportView: View {
             )
             for j in res.joints where !j.isLocked {
                 if let spec = jointSpecs.first(where: { $0.id == j.id }) {
-                    applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), sendNow: true)
+                    applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), forceSend: true)
                 }
             }
         }
@@ -354,7 +360,7 @@ public struct Interactive3DViewportView: View {
         )
         for (jID, deg) in solved where !lockedJointIDs.contains(jID) {
             if let spec = jointSpecs.first(where: { $0.id == jID }) {
-                applyJointUpdate(spec: spec, newDisplayAngle: deg, sendNow: true)
+                applyJointUpdate(spec: spec, newDisplayAngle: deg, forceSend: false)
             }
         }
     }
@@ -379,7 +385,7 @@ public struct Interactive3DViewportView: View {
                     )
                     for (jID, deg) in solved where !lockedJointIDs.contains(jID) {
                         if let spec = jointSpecs.first(where: { $0.id == jID }) {
-                            applyJointUpdate(spec: spec, newDisplayAngle: deg, sendNow: true)
+                            applyJointUpdate(spec: spec, newDisplayAngle: deg, forceSend: false)
                         }
                     }
                 }
@@ -449,15 +455,15 @@ public struct Interactive3DViewportView: View {
                     }
                     ForgeHaptics.light()
                 },
-                onJointAngleChanged: { jID, newDeg in
+                onJointAngleChanged: { jID, newDeg, isFinal in
                     guard !lockedJointIDs.contains(jID),
                           let spec = jointSpecs.first(where: { $0.id == jID }) else { return }
-                    applyJointUpdate(spec: spec, newDisplayAngle: newDeg, sendNow: true)
+                    applyJointUpdate(spec: spec, newDisplayAngle: newDeg, forceSend: isFinal)
                 },
-                onIKSolved: { updatedJoints in
+                onIKSolved: { updatedJoints, isFinal in
                     for j in updatedJoints where !j.isLocked {
                         if let spec = jointSpecs.first(where: { $0.id == j.id }) {
-                            applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), sendNow: true)
+                            applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), forceSend: isFinal)
                         }
                     }
                 }
@@ -572,8 +578,8 @@ public struct Interactive3DViewportView: View {
 
     private func seedInitialAngles() {
         for j in jointSpecs {
-            if localJointAngles[j.id] == nil {
-                localJointAngles[j.id] = j.defaultValue ?? 0
+            if coordinator.liveJointAngles[j.id] == nil {
+                coordinator.liveJointAngles[j.id] = j.defaultValue ?? 0
             }
         }
         if selectedJointID == nil {
@@ -582,38 +588,29 @@ public struct Interactive3DViewportView: View {
     }
 
     private func mergedJointAngles() -> [String: Double] {
-        var result = localJointAngles
+        var result = coordinator.liveJointAngles
         for j in jointSpecs {
-            let key = j.bindKey ?? j.id
-            if let live = coordinator.telemetryValues[key]?.doubleValue {
-                result[j.id] = live
+            if result[j.id] == nil {
+                let key = j.bindKey ?? j.id
+                result[j.id] = coordinator.telemetryValues[key]?.doubleValue ?? j.defaultValue ?? 0
             }
         }
         return result
     }
 
-    private func applyJointUpdate(spec: JointAxisSpec, newDisplayAngle: Double, sendNow: Bool) {
+    private func applyJointUpdate(spec: JointAxisSpec, newDisplayAngle: Double, forceSend: Bool) {
         let tuning = tuningFor(spec)
         let clamped = max(tuning.minLimit, min(tuning.maxLimit, newDisplayAngle))
-        localJointAngles[spec.id] = clamped
-        coordinator.telemetryValues[spec.id] = .double(clamped)
-        if let bk = spec.bindKey {
-            coordinator.telemetryValues[bk] = .double(clamped)
-        }
-        if sendNow {
-            let hwAngle = tuning.toHardwareAngle(displayAngle: clamped)
-            let synthetic = WidgetSpec(
-                id: "scene3d_joint_\(spec.id)",
-                type: .jointGroup,
-                title: spec.label,
-                action: jointAction,
-                target: jointTarget
-            )
-            coordinator.triggerWidget(
-                synthetic,
-                value: .object(["joint": .string(spec.id), "value": .double(hwAngle)])
-            )
-        }
+        let hwAngle = tuning.toHardwareAngle(displayAngle: clamped)
+        coordinator.setJointAngleLive(
+            id: spec.id,
+            bindKey: spec.bindKey,
+            displayAngle: clamped,
+            hardwareAngle: hwAngle,
+            action: jointAction,
+            target: jointTarget,
+            forceSend: forceSend
+        )
     }
 }
 
@@ -629,8 +626,8 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let lockedJointIDs: Set<String>
     let resetCameraToken: Int
     let onSelectJoint: (String) -> Void
-    let onJointAngleChanged: (String, Double) -> Void
-    let onIKSolved: ([KinematicJoint]) -> Void
+    let onJointAngleChanged: (String, Double, Bool) -> Void
+    let onIKSolved: ([KinematicJoint], Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -718,6 +715,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
             guard let view = scnView else { return }
             let translation = gesture.translation(in: view)
+            let isFinal = (gesture.state == .ended || gesture.state == .cancelled)
 
             if parent.interactionMode == .dragJoint {
                 guard let jID = parent.selectedJointID,
@@ -726,14 +724,12 @@ private struct SceneKitRepresentable: UIViewRepresentable {
 
                 if gesture.state == .began {
                     dragStartAngle = parent.jointAngles[jID] ?? spec.defaultValue ?? 0
-                } else if gesture.state == .changed || gesture.state == .ended {
+                } else if gesture.state == .changed || isFinal {
                     let delta = Double(translation.x - translation.y) * 0.55
-                    let clamped = max(spec.min, min(spec.max, (dragStartAngle + delta).rounded()))
-                    let now = Date()
-                    if gesture.state == .ended || now.timeIntervalSince(lastEmitTime) >= 0.045 {
-                        lastEmitTime = now
-                        parent.onJointAngleChanged(jID, clamped)
-                    }
+                    let clamped = max(spec.min, min(spec.max, (dragStartAngle + delta * 10.0 / 10.0)))
+                    // Zero-latency direct SceneKit rotation + immediate numeric & slider sync every frame
+                    rig?.setJointAngleImmediate(id: jID, degrees: clamped)
+                    parent.onJointAngleChanged(jID, clamped, isFinal)
                 }
             } else if parent.interactionMode == .dragIK {
                 let isSeven = (parent.modelType == .arm7)
@@ -746,18 +742,17 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                 )
                 if gesture.state == .began {
                     dragStartIKTarget = IKSolver.forwardKinematics(joints: chain, basePosition: basePos).endEffectorPosition
-                } else if gesture.state == .changed || gesture.state == .ended {
+                } else if gesture.state == .changed || isFinal {
                     let target = SIMD3<Float>(
                         max(-1.2, min(1.2, dragStartIKTarget.x + Float(translation.x) * 0.004)),
                         max(0.12, min(1.5, dragStartIKTarget.y - Float(translation.y) * 0.004)),
                         dragStartIKTarget.z
                     )
                     let solved = IKSolver.solveCCD(joints: chain, targetWorld: target, basePosition: basePos)
-                    let now = Date()
-                    if gesture.state == .ended || now.timeIntervalSince(lastEmitTime) >= 0.05 {
-                        lastEmitTime = now
-                        parent.onIKSolved(solved)
+                    for j in solved where !j.isLocked {
+                        rig?.setJointAngleImmediate(id: j.id, degrees: Double(j.angleDeg))
                     }
+                    parent.onIKSolved(solved, isFinal)
                 }
             }
         }

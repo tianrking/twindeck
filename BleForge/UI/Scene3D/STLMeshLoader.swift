@@ -145,13 +145,15 @@ public final class STLMeshLoader {
                             raw.loadUnaligned(fromByteOffset: offset + 44, as: Float.self)
                         )
 
-                        var n = SIMD3<Float>(nx, ny, nz)
-                        if simd_length_squared(n) < 1e-6 {
-                            let cross = simd_cross(v1 - v0, v2 - v0)
-                            let len = simd_length(cross)
-                            n = len > 1e-6 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                        // Always compute clean geometric triangle normal to avoid dark/broken normals in CAD STLs
+                        let cross = simd_cross(v1 - v0, v2 - v0)
+                        let len = simd_length(cross)
+                        let n: SIMD3<Float>
+                        if len > 1e-7 {
+                            n = cross / len
                         } else {
-                            n = simd_normalize(n)
+                            let fileN = SIMD3<Float>(nx, ny, nz)
+                            n = simd_length_squared(fileN) > 1e-6 ? simd_normalize(fileN) : SIMD3<Float>(0, 1, 0)
                         }
 
                         positions.append(v0); positions.append(v1); positions.append(v2)
