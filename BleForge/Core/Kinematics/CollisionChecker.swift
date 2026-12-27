@@ -407,8 +407,10 @@ public enum CollisionChecker {
             : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
 
         var worldCapsules: [WorldCapsule] = []
+        var visited = Set<String>()
 
         func traverse(linkID: String, pos: SIMD3<Float>, rot: simd_quatf) {
+            guard visited.insert(linkID).inserted else { return }
             if let caps = model.primitivesByLink[linkID] {
                 for c in caps {
                     worldCapsules.append(WorldCapsule(
@@ -419,7 +421,7 @@ public enum CollisionChecker {
                     ))
                 }
             }
-            for j in outgoing[linkID] ?? [] {
+            for j in outgoing[linkID] ?? [] where !visited.contains(j.child) {
                 let origin = j.origin ?? DynamicPose3D()
                 var jPos = pos + rot.act(origin.simdPosition)
                 var jRot = simd_normalize(rot * origin.simdOrientation)

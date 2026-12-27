@@ -116,12 +116,16 @@ public struct WidgetRendererView: View {
     }
 
     private var sliderCard: some View {
-        let lo = widget.min ?? 0
-        let hi = widget.max ?? 100
-        let step = widget.step ?? 1
-        let displayed = hasInitializedSlider
+        let rawLo = widget.min ?? 0
+        let rawHi = widget.max ?? 100
+        let lo = min(rawLo, rawHi)
+        let hi = max(lo + 1e-4, max(rawLo, rawHi))
+        let rawStep = widget.step ?? 1
+        let step = (rawStep > 0 && rawStep <= (hi - lo)) ? rawStep : max(1e-4, (hi - lo) / 100.0)
+        let rawDisplayed = hasInitializedSlider
             ? localSliderValue
             : (widget.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue } ?? widget.defaultValue ?? lo)
+        let displayed = max(lo, min(hi, rawDisplayed.isFinite ? rawDisplayed : lo))
 
         return ForgeCard {
             VStack(alignment: .leading, spacing: 8) {
@@ -129,7 +133,7 @@ public struct WidgetRendererView: View {
                     Text(widget.title)
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text("\(String(format: step < 1 ? "%.1f" : "%.0f", displayed)) \(widget.unit ?? "")")
+                    Text("\(String(format: step < 1 ? "%.2f" : "%.0f", displayed)) \(widget.unit ?? "")")
                         .font(.subheadline.monospacedDigit().weight(.bold))
                         .foregroundStyle(ForgeTheme.accent)
                 }

@@ -84,7 +84,7 @@ public final class RobotModelHub: ObservableObject {
     }
 
     public func syncOfflineStates(from profiles: [ProfilePackage]) {
-        let byID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.manifest.id, $0) })
+        let byID = Dictionary(profiles.map { ($0.manifest.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for entry in allKnownEntries {
             if let pkg = byID[entry.localProfileID] {
                 let assetBytes = pkg.assets?.values.reduce(0) { $0 + $1.count } ?? 0
@@ -687,7 +687,7 @@ public final class RobotModelHub: ObservableObject {
                             if let (data, resp) = try? await session.data(for: req),
                                let http = resp as? HTTPURLResponse,
                                (200..<300).contains(http.statusCode),
-                               data.count >= 64 {
+                               Self.isLikelyMeshData(data, path: candPath) {
                                 let resolvedName = (candPath as NSString).lastPathComponent
                                 return (origKey, resolvedName, data)
                             }
@@ -713,6 +713,31 @@ public final class RobotModelHub: ObservableObject {
         return results
     }
 
+    private nonisolated static func isLikelyMeshData(_ data: Data, path: String) -> Bool {
+        guard data.count >= 64 else { return false }
+        let prefixBytes = data.prefix(64)
+        if let head = String(data: prefixBytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            if head.hasPrefix("<!doctype") || head.hasPrefix("<html") || head.hasPrefix("<?xml") || head.hasPrefix("{") {
+                return false
+            }
+            // Git LFS pointer file (not the real mesh binary!)
+            if head.hasPrefix("version https://git-lfs.github.com") {
+                return false
+            }
+        }
+        let lower = path.lowercased()
+        if lower.hasSuffix(".stl") {
+            if data.count >= 84 {
+                let triCount = data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 80, as: UInt32.self).littleEndian) }
+                if triCount > 0 && triCount <= 2_000_000 && 84 + triCount * 50 == data.count {
+                    return true
+                }
+            }
+            return String(data: data.prefix(256), encoding: .utf8)?.lowercased().contains("solid") == true
+        }
+        return true
+    }
+
     private func downloadDirectURLMeshesConcurrently(entryID: String, meshURLMap: [String: String]) async -> [String: Data] {
         let pairs = Array(meshURLMap.prefix(36))
         guard !pairs.isEmpty else { return [:] }
@@ -731,7 +756,7 @@ public final class RobotModelHub: ObservableObject {
                     if let (data, resp) = try? await session.data(for: req),
                        let http = resp as? HTTPURLResponse,
                        (200..<300).contains(http.statusCode),
-                       data.count >= 64 {
+                       Self.isLikelyMeshData(data, path: assetKey) {
                         return (assetKey, data)
                     }
                     return (assetKey, nil)

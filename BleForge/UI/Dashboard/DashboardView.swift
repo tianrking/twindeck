@@ -32,6 +32,7 @@ public struct DashboardView: View {
                             jointAction: pair.action,
                             jointTarget: pair.target
                         )
+                        .id(coordinator.activePackage.rigSignature)
                     }
 
                     if coordinator.activePackage.manifest.pages.count > 1 {
@@ -68,7 +69,7 @@ public struct DashboardView: View {
                             Image(systemName: store.isPro ? "crown.fill" : "crown")
                                 .foregroundStyle(store.isPro ? ForgeTheme.warning : .secondary)
                         }
-                        if coordinator.activePackage.manifest.model3D != nil {
+                        if coordinator.activePackage.manifest.model3D != nil || coordinator.activePackage.resolvedCustomRig() != nil {
                             Button {
                                 withAnimation(.spring(response: 0.25)) {
                                     show3DTwin.toggle()
@@ -83,10 +84,13 @@ public struct DashboardView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        let groups = Dictionary(grouping: coordinator.profiles) { pkg in
-                            pkg.source != .builtin ? "自定义 / 热加载" : (pkg.manifest.category ?? "基础与通用")
+                        let groups = Dictionary(grouping: coordinator.profiles) { pkg -> String in
+                            if pkg.manifest.id.hasPrefix("eu.w0x7ce.hub.") {
+                                return "社区下载"
+                            }
+                            return pkg.source != .builtin ? "自定义 / 热加载" : (pkg.manifest.category ?? "基础与通用")
                         }
-                        let order = ["自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
+                        let order = ["社区下载", "自定义 / 热加载", "动态 URDF / 自定义结构", "NVIDIA 开源机器人", "PX4 经典载具", "基础与通用"]
                         ForEach(order, id: \.self) { cat in
                             if let list = groups[cat], !list.isEmpty {
                                 Section(cat) {

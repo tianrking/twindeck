@@ -404,4 +404,123 @@ final class JacobianIKAndPlannerTests: XCTestCase {
             XCTFail("Expected valid trajectory")
         }
     }
+
+    // MARK: - 6. MoveIt RRT-Connect, Cartesian Path, RViz TF2 & Gazebo Dynamics Tests
+
+    func testRRTConnectPlansAroundObstacleAndRespectsValidity() {
+        // 2D joint space with a vertical wall blocking the direct line at q0 in [-15, 15], q1 in [-80, 60]
+        func isValid(_ q: [Double]) -> Bool {
+            let hitsWall = (q[0] > -15 && q[0] < 15 && q[1] > -80 && q[1] < 60)
+            return !hitsWall
+        }
+
+        let res = RRTConnectPlanner.plan(
+            start: [-50, -20],
+            goal: [50, -20],
+            lowerBounds: [-100, -100],
+            upperBounds: [100, 100],
+            isStateValid: isValid,
+            options: RRTConnectOptions(maxIterations: 800, stepSizeDeg: 14, edgeCheckStepDeg: 4, smoothingIterations: 30, seed: 42)
+        )
+
+        XCTAssertTrue(res.success, "RRT-Connect should find a detour around the obstacle")
+        XCTAssertGreaterThanOrEqual(res.path.count, 3)
+        for q in res.path {
+            XCTAssertTrue(isValid(q), "RRT-Connect produced colliding state: \(q)")
+        }
+        let wps = res.toWaypoints(jointIDs: ["j1", "j2"])
+        XCTAssertEqual(wps.count, res.path.count)
+    }
+
+    func testMoveItCartesianStraightLinePath() {
+        let specs = NvidiaRobotTemplates.ur10Collaborator().manifest.allJointSpecs()
+        let startAngles: [String: Double] = ["j1": 10, "j2": -35, "j3": 55, "j4": -25, "j5": 30, "j6": 15]
+        let chain = IKSolver.defaultArmChain(isSevenDOF: false, specs: specs, currentValues: startAngles, lockedIDs: [])
+        let startPose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos)
+        let goalPose = KinematicPose(
+            position: startPose.position + SIMD3<Float>(0.10, -0.06, 0.05),
+            orientation: simd_normalize(simd_quatf(angle: 0.15, axis: SIMD3<Float>(0, 1, 0)) * startPose.orientation)
+        )
+
+        let out = JacobianIKSolver.computeCartesianPath(
+            joints: chain,
+            targetPose: goalPose,
+            eefStepMeters: 0.02,
+            options: JacobianIKOptions(maxIterations: 30, basePosition: basePos)
+        )
+        XCTAssertEqual(out.fraction, 1.0, accuracy: 1e-4)
+        XCTAssertGreaterThanOrEqual(out.endEffectorTrail.count, 4)
+    }
+
+    func testTF2FrameTreeAndURDFInertialCollisionParsing() throws {
+        let urdf = """
+        <robot name="tf_bot">
+          <link name="base_link">
+            <inertial><origin xyz="0 0 0.05"/><mass value="10.0"/><inertia ixx="0.1" iyy="0.1" izz="0.1"/></inertial>
+            <collision><geometry><box size="0.3 0.3 0.1"/></geometry></collision>
+          </link>
+          <link name="link1">
+            <inertial><origin xyz="0 0 0.25"/><mass value="2.0"/><inertia ixx="0.02" iyy="0.02" izz="0.02"/></inertial>
+            <collision><geometry><cylinder radius="0.04" length="0.5"/></geometry></collision>
+          </link>
+          <joint name="j1" type="revolute">
+            <parent link="base_link"/><child link="link1"/>
+            <origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-3.14" upper="3.14"/>
+          </joint>
+        </robot>
+        """
+        let rig = try URDFParser.parse(xmlString: urdf)
+        XCTAssertEqual(rig.links[0].collisions?.count, 1)
+        XCTAssertEqual(rig.links[0].inertial?.mass ?? 0, 10.0, accuracy: 1e-6)
+
+        let frames = TF2FrameTree.computeTransforms(rig: rig, jointValues: ["j1": 90], applyZUpToYUp: false)
+        let rel = TF2FrameTree.lookupTransform(from: "link1", to: "base_link", in: frames)
+        XCTAssertNotNil(rel)
+        XCTAssertEqual(rel!.position.z, 0.1, accuracy: 1e-4)
+
+        let massProps = TF2FrameTree.computeMassProperties(rig: rig, jointValues: ["j1": 0], applyZUpToYUp: false)
+        XCTAssertEqual(massProps.totalMassKg, 12.0, accuracy: 1e-6)
+        XCTAssertGreaterThan(massProps.centerOfMassWorld.z, 0.05)
+    }
+
+    func testJointDynamicsSettlesSmoothlyWithinLimits() {
+        var state = JointDynamicState(positionDeg: 0, velocityDegPerSec: 0, effortNm: 0)
+        let params = JointServoParams(kp: 40, kd: 10, damping: 1.5, inertia: 0.6, maxVelocityDegPerSec: 120, maxTorqueNm: 80)
+        for _ in 0..<400 {
+            state = JointDynamics.step(state: state, targetPositionDeg: 45, minDeg: -90, maxDeg: 90, dt: 0.01, params: params)
+            XCTAssertLessThanOrEqual(abs(state.velocityDegPerSec), params.maxVelocityDegPerSec + 1e-6)
+            XCTAssertLessThanOrEqual(abs(state.effortNm), params.maxTorqueNm + 1e-6)
+        }
+        XCTAssertEqual(state.positionDeg, 45.0, accuracy: 1.5)
+    }
+
+    func testAllBuiltinModelsBuildAndTeardownSafelyWithoutCrashing() {
+        let all = BuiltinTemplates.all()
+        XCTAssertGreaterThanOrEqual(all.count, 15)
+        for pkg in all {
+            let rig = pkg.resolvedCustomRig()
+            guard let modelType = pkg.manifest.model3D ?? (rig != nil ? .custom : nil) else { continue }
+            let sceneRig = Robot3DSceneRig(modelType: modelType, customRig: rig, assets: pkg.assets ?? [:], rigSignature: pkg.rigSignature)
+            sceneRig.setTFOverlayVisible(true)
+            sceneRig.setTFOverlayVisible(false)
+            sceneRig.applyCollisionHighlights(collidingLinks: ["j2"])
+            sceneRig.applyCollisionHighlights(collidingLinks: [])
+            sceneRig.teardown()
+        }
+
+        // Cyclic malformed URDF MUST NOT hang or crash
+        let cyclic = CustomRigSpec(
+            name: "Cyclic",
+            links: [DynamicLinkSpec(id: "a"), DynamicLinkSpec(id: "b")],
+            joints: [
+                DynamicJointSpec(id: "j1", type: .revolute, parent: "a", child: "b"),
+                DynamicJointSpec(id: "j2", type: .revolute, parent: "b", child: "a")
+            ]
+        )
+        let cycRig = Robot3DSceneRig(modelType: .custom, customRig: cyclic)
+        _ = cyclic.primaryIKChain()
+        _ = CollisionChecker.checkCustomRig(cyclic, jointValues: [:])
+        _ = TF2FrameTree.computeTransforms(rig: cyclic, jointValues: [:])
+        cycRig.teardown()
+    }
 }

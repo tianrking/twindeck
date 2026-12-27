@@ -738,13 +738,17 @@ public final class AppCoordinator: ObservableObject {
             }
 
             if previousID != package.manifest.id {
+                pendingTelemetry.removeAll(keepingCapacity: true)
+                pendingChartPoints.removeAll(keepingCapacity: true)
                 telemetryValues.removeAll()
                 liveJointAngles.removeAll()
                 chartSeries.removeAll()
                 selectedPageID = package.manifest.pages.first?.id ?? ""
                 for j in package.effectiveJointSpecs() {
+                    let lo = min(j.min, j.max)
+                    let hi = max(j.min, j.max)
                     let def = j.defaultValue ?? 0
-                    liveJointAngles[j.id] = def
+                    liveJointAngles[j.id] = def.isFinite ? max(lo, min(hi, def)) : lo
                 }
             } else if !package.manifest.pages.contains(where: { $0.id == selectedPageID }) {
                 selectedPageID = package.manifest.pages.first?.id ?? ""

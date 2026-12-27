@@ -291,19 +291,21 @@ public enum JacobianIKSolver {
         rootOrientation: simd_quatf
     )? {
         guard let rootID = rig.rootLinkID() else { return nil }
-        let specMap = Dictionary(uniqueKeysWithValues: specs.map { ($0.id, $0) })
+        let specMap = Dictionary(specs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var outgoing: [String: [DynamicJointSpec]] = [:]
         for j in rig.joints {
             outgoing[j.parent, default: []].append(j)
         }
 
-        // Find the joint path from root to either explicit ikTipLink or deepest movable leaf
+        // Find the joint path from root to either explicit ikTipLink or deepest movable leaf (cycle-safe!)
         let explicitTip = rig.ikTipLink
         var bestPath: [DynamicJointSpec] = []
         var bestMovableCount = -1
 
-        func dfs(linkID: String, path: [DynamicJointSpec], movableCount: Int) {
+        func dfs(linkID: String, path: [DynamicJointSpec], movableCount: Int, visited: Set<String>) {
+            guard !visited.contains(linkID) else { return }
+            let nextVisited = visited.union([linkID])
             if let tip = explicitTip, linkID == tip {
                 bestPath = path
                 bestMovableCount = movableCount
@@ -317,12 +319,12 @@ public enum JacobianIKSolver {
                 }
                 return
             }
-            for j in children {
+            for j in children where !nextVisited.contains(j.child) {
                 let countsAsMovable = j.isMovable && j.role != .wheel && j.role != .rotor && j.role != .tiltPod
-                dfs(linkID: j.child, path: path + [j], movableCount: movableCount + (countsAsMovable ? 1 : 0))
+                dfs(linkID: j.child, path: path + [j], movableCount: movableCount + (countsAsMovable ? 1 : 0), visited: nextVisited)
             }
         }
-        dfs(linkID: rootID, path: [], movableCount: 0)
+        dfs(linkID: rootID, path: [], movableCount: 0, visited: [])
         guard bestMovableCount > 0 else { return nil }
 
         // Collapse fixed/passive joints into the accumulated local frame before each movable joint
@@ -502,6 +504,61 @@ public enum JacobianIKSolver {
             outAngles[j.id] = Double(j.value)
         }
         return (outAngles, res)
+    }
+
+    /// Classic MoveIt `computeCartesianPath`: interpolates a straight-line SE(3) path (linear + `simd_slerp`)
+    /// from the current pose through `waypoints`, solving 6-DOF Jacobian DLS at every step.
+    /// Returns the achieved joint configurations and completion fraction in `[0, 1]`.
+    public static func computeCartesianPath(
+        joints: [KinematicJoint],
+        targetPose: KinematicPose,
+        eefStepMeters: Float = 0.02,
+        options: JacobianIKOptions = JacobianIKOptions()
+    ) -> (configurations: [[KinematicJoint]], endEffectorTrail: [SIMD3<Float>], fraction: Float) {
+        let startPose = forwardKinematicsPose(joints: joints, basePosition: options.basePosition, baseOrientation: options.baseOrientation)
+        let dist = simd_distance(startPose.position, targetPose.position)
+        let rotAngle = simd_length(KinematicPose.orientationError(from: startPose.orientation, to: targetPose.orientation))
+        let posSteps = Int(ceil(dist / max(0.005, eefStepMeters)))
+        let rotSteps = Int(ceil(rotAngle / 0.12))
+        let steps = max(1, max(posSteps, rotSteps))
+
+        var configs: [[KinematicJoint]] = [joints]
+        var trail: [SIMD3<Float>] = [startPose.position]
+        var current = joints
+        var achieved = 0
+
+        for k in 1...steps {
+            let t = Float(k) / Float(steps)
+            let p = simd_mix(startPose.position, targetPose.position, SIMD3<Float>(repeating: t))
+            let q = simd_normalize(simd_slerp(startPose.orientation, targetPose.orientation, t))
+            let stepOpts = JacobianIKOptions(
+                maxIterations: max(20, options.maxIterations),
+                positionTolerance: options.positionTolerance,
+                orientationTolerance: options.orientationTolerance,
+                positionOnly: options.positionOnly,
+                baseDamping: options.baseDamping,
+                maxSingularityDamping: options.maxSingularityDamping,
+                singularityThreshold: options.singularityThreshold,
+                maxRevoluteStepDeg: options.maxRevoluteStepDeg,
+                maxPrismaticStepMeters: options.maxPrismaticStepMeters,
+                orientationWeight: options.orientationWeight,
+                nullSpaceGain: options.nullSpaceGain,
+                preferredPosture: options.preferredPosture,
+                basePosition: options.basePosition,
+                baseOrientation: options.baseOrientation,
+                useCCDFallbackOnFailure: false
+            )
+            let res = solve(joints: current, target: KinematicPose(position: p, orientation: q), options: stepOpts)
+            if res.positionError > max(0.03, options.positionTolerance * 10.0) {
+                break
+            }
+            current = res.joints
+            configs.append(current)
+            trail.append(res.endEffectorPose.position)
+            achieved = k
+        }
+
+        return (configs, trail, Float(achieved) / Float(steps))
     }
 
     // MARK: - Core DLS / Levenberg-Marquardt + Null-Space Engine

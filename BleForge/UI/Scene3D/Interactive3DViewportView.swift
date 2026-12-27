@@ -89,6 +89,12 @@ public struct Interactive3DViewportView: View {
     @State private var waypoints: [JointWaypoint] = []
     @State private var trajectoryProfile: TrajectoryProfile = .quinticPolynomial
     @State private var showTrajectoryPanel: Bool = false
+    @State private var showTFOverlay: Bool = false
+    @State private var showConfigEditor: Bool = false
+    @State private var missingMeshes: [String] = []
+    @State private var loadedMeshesCount: Int = 0
+    @State private var trajectoryTrailPoints: [SIMD3<Float>] = []
+    @State private var rrtStatusMessage: String?
 
     // Morphology-specific kinematic control states
     @State private var quadBodyHeightCm: Double = 30
@@ -156,12 +162,20 @@ public struct Interactive3DViewportView: View {
             if isVehicleModel {
                 interactionMode = .dragVehicle
             }
+            if !availableIKSolvers.contains(ikSolverKind) {
+                ikSolverKind = .jacobianDLS
+            }
             seedInitialAngles()
             evaluateCollisions()
+        }
+        .onDisappear {
+            playbackController.stop()
         }
         .onChange(of: coordinator.activePackage.manifest.id) { _, _ in
             playbackController.stop()
             waypoints.removeAll()
+            trajectoryTrailPoints.removeAll()
+            rrtStatusMessage = nil
             lastAnalyticalSolutions.removeAll()
             selectedBranchIndex = 0
             collisionReport = .clear
@@ -173,6 +187,9 @@ public struct Interactive3DViewportView: View {
             } else if !availableModes.contains(interactionMode) {
                 interactionMode = .orbit
             }
+            if !availableIKSolvers.contains(ikSolverKind) {
+                ikSolverKind = .jacobianDLS
+            }
             seedInitialAngles()
             evaluateCollisions()
         }
@@ -180,6 +197,9 @@ public struct Interactive3DViewportView: View {
             if let spec = selectedSpec {
                 jointParameterEditorSheet(spec: spec)
             }
+        }
+        .sheet(isPresented: $showConfigEditor) {
+            ProfileEditorView(coordinator: coordinator, originalPackage: coordinator.activePackage)
         }
         .fullScreenCover(isPresented: $isExpandedFullscreen) {
             NavigationStack {
@@ -214,7 +234,7 @@ public struct Interactive3DViewportView: View {
 
     private var headerRow: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Label(modelType.displayName, systemImage: modelType.symbolName)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -222,7 +242,7 @@ public struct Interactive3DViewportView: View {
                 if collisionCheckEnabled && collisionReport.hasCollision {
                     Text(L10n.bi("碰撞警告", "COLLISION"))
                         .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(ForgeTheme.danger.opacity(0.22))
                         .foregroundStyle(ForgeTheme.danger)
@@ -234,11 +254,22 @@ public struct Interactive3DViewportView: View {
                         : (coordinator.connectionState.isConnected ? L10n.bi("实物同步", "LIVE BLE") : L10n.bi("3D 仿真", "3D SIM"))
                 )
                     .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background((coordinator.isAnyHardwareConnected ? ForgeTheme.success : ForgeTheme.accent).opacity(0.18))
                     .foregroundStyle(coordinator.isAnyHardwareConnected ? ForgeTheme.success : ForgeTheme.accent)
                     .clipShape(Capsule())
+
+                Button {
+                    showTFOverlay.toggle()
+                    ForgeHaptics.light()
+                } label: {
+                    Text("TF")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(showTFOverlay ? ForgeTheme.accent : .secondary)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
 
                 if !jointSpecs.isEmpty {
                     Button {
@@ -252,6 +283,16 @@ public struct Interactive3DViewportView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
+
+                Button {
+                    showConfigEditor = true
+                    ForgeHaptics.light()
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
 
                 Button {
                     resetCameraToken += 1
@@ -271,6 +312,26 @@ public struct Interactive3DViewportView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
+            }
+
+            if !missingMeshes.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(ForgeTheme.warning)
+                    Text(L10n.bi("缺少 \(missingMeshes.count) 个网格: \(missingMeshes.prefix(2).joined(separator: ", "))", "Missing \(missingMeshes.count) mesh(es): \(missingMeshes.prefix(2).joined(separator: ", "))"))
+                        .font(.caption2)
+                        .lineLimit(1)
+                    Spacer()
+                    Button(L10n.bi("查看配置", "Inspect")) {
+                        showConfigEditor = true
+                    }
+                    .font(.caption2.weight(.semibold))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(ForgeTheme.warning.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             if availableModes.count > 1 {
@@ -352,20 +413,25 @@ public struct Interactive3DViewportView: View {
                 .accessibilityLabel(L10n.bi("取消选中关节", "Deselect Joint"))
             }
 
+            let lo = min(tuning.minLimit, tuning.maxLimit)
+            let hi = max(lo + 1e-4, max(tuning.minLimit, tuning.maxLimit))
+            let safeStep = (sliderStep > 0 && sliderStep <= (hi - lo)) ? sliderStep : max(1e-4, (hi - lo) / 100.0)
+            let safeCurrent = max(lo, min(hi, current.isFinite ? current : lo))
+
             Slider(
                 value: Binding(
-                    get: { max(tuning.minLimit, min(tuning.maxLimit, current)) },
+                    get: { safeCurrent },
                     set: { newVal in
                         guard !isLocked else { return }
                         applyJointUpdate(spec: spec, newDisplayAngle: newVal, forceSend: false)
                     }
                 ),
-                in: tuning.minLimit...tuning.maxLimit,
-                step: sliderStep,
+                in: lo...hi,
+                step: safeStep,
                 onEditingChanged: { editing in
                     if !editing && !isLocked {
-                        let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? 0
-                        applyJointUpdate(spec: spec, newDisplayAngle: cur, forceSend: true)
+                        let cur = mergedJointAngles()[spec.id] ?? spec.defaultValue ?? lo
+                        applyJointUpdate(spec: spec, newDisplayAngle: max(lo, min(hi, cur)), forceSend: true)
                     }
                 }
             )
@@ -853,30 +919,55 @@ public struct Interactive3DViewportView: View {
             get: { tuningFor(spec) },
             set: { tuningMap[spec.id] = $0 }
         )
+        let isFine = (spec.max - spec.min) <= 2.0
+        let unit = spec.unit ?? "°"
+        let limitStep = isFine ? 0.01 : 5.0
+        let minUpper = max(isFine ? -10.0 : -355.0, binding.wrappedValue.maxLimit - limitStep)
+        let maxLower = min(isFine ? 10.0 : 355.0, binding.wrappedValue.minLimit + limitStep)
         return NavigationStack {
             Form {
-                Section("关节标识") {
+                Section(L10n.bi("关节标识", "Joint Identity")) {
                     LabeledContent("ID", value: spec.id)
-                    LabeledContent("名称", value: spec.label)
+                    LabeledContent(L10n.bi("名称", "Name"), value: spec.label)
                 }
-                Section("运动学限位与标定参数") {
-                    Stepper("最小软限位: \(Int(binding.wrappedValue.minLimit))°", value: binding.minLimit, in: -360...(binding.wrappedValue.maxLimit - 5), step: 5)
-                    Stepper("最大软限位: \(Int(binding.wrappedValue.maxLimit))°", value: binding.maxLimit, in: (binding.wrappedValue.minLimit + 5)...360, step: 5)
-                    Stepper("零点标定偏置: \(String(format: "%+.1f°", binding.wrappedValue.zeroOffsetDeg))", value: binding.zeroOffsetDeg, in: -45...45, step: 0.5)
-                    Stepper("滑块步进精度: \(String(format: "%.1f°", binding.wrappedValue.stepDeg))", value: binding.stepDeg, in: 0.5...10, step: 0.5)
-                    Toggle("硬件旋转方向反转 (Invert)", isOn: binding.inverted)
+                Section(L10n.bi("运动学限位与标定参数", "Kinematic Limits & Calibration")) {
+                    Stepper(
+                        String(format: L10n.bi("最小软限位: %.2f%@", "Min Soft Limit: %.2f%@"), binding.wrappedValue.minLimit, unit),
+                        value: binding.minLimit,
+                        in: (isFine ? -10.0 : -360.0)...minUpper,
+                        step: limitStep
+                    )
+                    Stepper(
+                        String(format: L10n.bi("最大软限位: %.2f%@", "Max Soft Limit: %.2f%@"), binding.wrappedValue.maxLimit, unit),
+                        value: binding.maxLimit,
+                        in: maxLower...(isFine ? 10.0 : 360.0),
+                        step: limitStep
+                    )
+                    Stepper(
+                        String(format: L10n.bi("零点标定偏置: %+.2f%@", "Zero Offset: %+.2f%@"), binding.wrappedValue.zeroOffsetDeg, unit),
+                        value: binding.zeroOffsetDeg,
+                        in: (isFine ? -1.0 : -45.0)...(isFine ? 1.0 : 45.0),
+                        step: isFine ? 0.005 : 0.5
+                    )
+                    Stepper(
+                        String(format: L10n.bi("滑块步进精度: %.3f%@", "Step Size: %.3f%@"), binding.wrappedValue.stepDeg, unit),
+                        value: binding.stepDeg,
+                        in: (isFine ? 0.001 : 0.5)...(isFine ? 0.1 : 10.0),
+                        step: isFine ? 0.001 : 0.5
+                    )
+                    Toggle(L10n.bi("硬件旋转方向反转 (Invert)", "Invert Direction"), isOn: binding.inverted)
                 }
                 Section {
-                    Button("恢复出厂默认限位", role: .destructive) {
+                    Button(L10n.bi("恢复出厂默认限位", "Reset Default Limits"), role: .destructive) {
                         tuningMap.removeValue(forKey: spec.id)
                     }
                 }
             }
-            .navigationTitle("关节参数设定")
+            .navigationTitle(L10n.bi("关节参数设定", "Joint Parameters"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showJointParamsSheet = false }
+                    Button(L10n.bi("完成", "Done")) { showJointParamsSheet = false }
                 }
             }
         }
@@ -906,6 +997,16 @@ public struct Interactive3DViewportView: View {
                 resetCameraToken: resetCameraToken,
                 showFloorGrid: prefs.show3DFloorGrid,
                 showAllJointRings: prefs.show3DJointRings,
+                showTFOverlay: showTFOverlay,
+                trajectoryTrailPoints: trajectoryTrailPoints,
+                onMeshDiagnostics: { loaded, missing in
+                    if loadedMeshesCount != loaded || missingMeshes != missing {
+                        DispatchQueue.main.async {
+                            loadedMeshesCount = loaded
+                            missingMeshes = missing
+                        }
+                    }
+                },
                 onSelectJoint: { jID in
                     withAnimation(.easeInOut(duration: 0.16)) {
                         if let jID {
@@ -1207,6 +1308,37 @@ public struct Interactive3DViewportView: View {
                     }
                 }
 
+                if let planned, supportsArmIK && waypoints.count >= 2 {
+                    HStack(spacing: 6) {
+                        Button {
+                            runRRTConnectPlanning()
+                        } label: {
+                            Label(L10n.bi("RRT-Connect 避障规划", "RRT-Connect Plan"), systemImage: "point.3.connected.trianglepath.dotted")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(customRig != nil)
+
+                        Button {
+                            updateTrajectoryTrailPreview(from: planned)
+                            ForgeHaptics.light()
+                        } label: {
+                            Label(L10n.bi("显示轨迹线", "3D Trail"), systemImage: "scribble.variable")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+
+                        Spacer()
+                    }
+                }
+                if let msg = rrtStatusMessage {
+                    Text(msg)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
                 if waypoints.isEmpty {
                     Text(L10n.bi("调整姿态后点「记录」添加路点，≥2 个路点即可生成平滑轨迹预览与真机回放。", "Pose the robot and tap +WP. Add 2+ waypoints to preview and replay smooth trajectories."))
                         .font(.caption2)
@@ -1318,6 +1450,59 @@ public struct Interactive3DViewportView: View {
         }
     }
 
+    private func runRRTConnectPlanning() {
+        guard waypoints.count >= 2, customRig == nil else { return }
+        let isSeven = (modelType == .arm7)
+        let startWP = waypoints.first!
+        let goalWP = waypoints.last!
+        let startChain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: startWP.jointAnglesDeg, lockedIDs: lockedJointIDs)
+        let res = RRTConnectPlanner.planArmChain(
+            joints: startChain,
+            goalAnglesDeg: goalWP.jointAnglesDeg,
+            lockedIDs: lockedJointIDs,
+            basePosition: SIMD3<Float>(0, 0.14, 0),
+            floorY: 0.0,
+            options: RRTConnectOptions(maxIterations: 500, stepSizeDeg: 18.0, smoothingIterations: 35)
+        )
+        if res.success {
+            let ids = startChain.map(\.id)
+            let newWPs = res.toWaypoints(jointIDs: ids, segmentDurationSeconds: 0.8)
+            waypoints = newWPs
+            rrtStatusMessage = L10n.bi(
+                "RRT-Connect 规划成功：\(newWPs.count) 个无碰撞路点（\(res.iterations) 次迭代）",
+                "RRT-Connect succeeded: \(newWPs.count) collision-free WPs (\(res.iterations) iters)"
+            )
+            if let planned = TrajectoryPlanner.plan(waypoints: newWPs, profile: trajectoryProfile, sampleRateHz: 30, jointIDs: ids) {
+                updateTrajectoryTrailPreview(from: planned)
+            }
+            ForgeHaptics.notify(.success)
+        } else {
+            rrtStatusMessage = L10n.bi("RRT-Connect 失败：\(res.failureReason ?? "未找到无碰撞路径")", "RRT-Connect failed: \(res.failureReason ?? "no path")")
+            ForgeHaptics.notify(.error)
+        }
+    }
+
+    private func updateTrajectoryTrailPreview(from planned: PlannedTrajectory) {
+        guard supportsArmIK && customRig == nil else {
+            trajectoryTrailPoints = []
+            return
+        }
+        let isSeven = (modelType == .arm7)
+        let basePos = SIMD3<Float>(0, 0.14, 0)
+        var pts: [SIMD3<Float>] = []
+        let strideStep = max(1, planned.samples.count / 40)
+        for idx in stride(from: 0, to: planned.samples.count, by: strideStep) {
+            let s = planned.samples[idx]
+            let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: s.positions, lockedIDs: lockedJointIDs)
+            pts.append(JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos).position)
+        }
+        if let last = planned.samples.last {
+            let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: last.positions, lockedIDs: lockedJointIDs)
+            pts.append(JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos).position)
+        }
+        trajectoryTrailPoints = pts
+    }
+
     // MARK: - Helpers
 
     private func tuningFor(_ spec: JointAxisSpec) -> JointTuningParams {
@@ -1396,6 +1581,9 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     let resetCameraToken: Int
     let showFloorGrid: Bool
     let showAllJointRings: Bool
+    let showTFOverlay: Bool
+    let trajectoryTrailPoints: [SIMD3<Float>]
+    let onMeshDiagnostics: (Int, [String]) -> Void
     let onSelectJoint: (String?) -> Void
     let onJointAngleChanged: (String, Double, Bool) -> Void
     let onIKSolved: ([KinematicJoint], Float, Bool) -> Void
@@ -1417,6 +1605,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         context.coordinator.scnView = view
         view.scene = rig.scene
         view.pointOfView = rig.cameraNode
+        onMeshDiagnostics(rig.loadedMeshCount, rig.missingMeshNames)
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         view.addGestureRecognizer(tap)
@@ -1429,15 +1618,24 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         return view
     }
 
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.rig?.teardown()
+        coordinator.rig = nil
+        uiView.scene = nil
+    }
+
     func updateUIView(_ uiView: SCNView, context: Context) {
         let coord = context.coordinator
         coord.parent = self
 
         if coord.rig?.modelType != modelType || coord.rig?.rigSignature != rigSignature {
+            coord.rig?.teardown()
             let newRig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature)
             coord.rig = newRig
+            coord.lastTrailCount = -1
             uiView.scene = newRig.scene
             uiView.pointOfView = newRig.cameraNode
+            onMeshDiagnostics(newRig.loadedMeshCount, newRig.missingMeshNames)
         }
 
         if coord.lastResetToken != resetCameraToken {
@@ -1451,6 +1649,12 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         coord.panRecognizer?.isEnabled = !allowOrbit
 
         coord.rig?.setFloorGridVisible(showFloorGrid)
+        coord.rig?.setTFOverlayVisible(showTFOverlay)
+        if coord.lastTrailCount != trajectoryTrailPoints.count || coord.lastTrailFirst != trajectoryTrailPoints.first {
+            coord.lastTrailCount = trajectoryTrailPoints.count
+            coord.lastTrailFirst = trajectoryTrailPoints.first
+            coord.rig?.setTrajectoryPath(trajectoryTrailPoints)
+        }
         coord.rig?.applyTelemetryAndJoints(
             jointAngles: jointAngles,
             telemetry: telemetry,
@@ -1491,6 +1695,8 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         weak var scnView: SCNView?
         var panRecognizer: UIPanGestureRecognizer?
         var lastResetToken: Int = 0
+        var lastTrailCount: Int = -1
+        var lastTrailFirst: SIMD3<Float>?
         private var dragStartAngle: Double = 0
         private var dragStartIKPose = KinematicPose()
         private var activeGizmoHandle: GizmoHandle?

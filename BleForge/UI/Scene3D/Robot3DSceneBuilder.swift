@@ -27,12 +27,22 @@ public final class Robot3DSceneRig {
     public let interactiveGizmo = InteractiveMarkerGizmo()
     public private(set) var linkNodesByID: [String: SCNNode] = [:]
     public private(set) var activeRigSpec: CustomRigSpec?
+    public private(set) var loadedMeshCount: Int = 0
+    public private(set) var missingMeshNames: [String] = []
+
+    private struct WeakSCNNode {
+        weak var node: SCNNode?
+    }
 
     private var defaultCameraPos = SCNVector3(1.2, 0.9, 1.5)
     private var defaultCameraTarget = SCNVector3(0, 0.4, 0)
     private var baseRootPosition = SCNVector3(0, 0, 0)
     private var floorNode: SCNNode?
+    private var tfTriadNodes: [SCNNode] = []
+    private var tfOverlayVisible: Bool = false
+    private var trajectoryTrailNode: SCNNode?
     private var originalGeometryMaterials: [ObjectIdentifier: [SCNMaterial]] = [:]
+    private var trackedHighlightNodes: [ObjectIdentifier: WeakSCNNode] = [:]
     private var highlightedNodes: Set<ObjectIdentifier> = []
     private var currentlyCollidingLinks: Set<String> = []
     private var collisionAlertMat: SCNMaterial {
@@ -66,6 +76,23 @@ public final class Robot3DSceneRig {
             buildModel(for: modelType)
         }
         groundAndAutoFrameModel()
+    }
+
+    /// Safely stops all running SceneKit actions and releases references before replacing the active rig.
+    public func teardown() {
+        for r in spinningRotorNodes {
+            r.removeAllActions()
+        }
+        rootBodyNode.enumerateChildNodes { node, _ in
+            node.removeAllActions()
+        }
+        trackedHighlightNodes.removeAll()
+        originalGeometryMaterials.removeAll()
+        highlightedNodes.removeAll()
+        currentlyCollidingLinks.removeAll()
+        tfTriadNodes.removeAll()
+        trajectoryTrailNode?.removeFromParentNode()
+        trajectoryTrailNode = nil
     }
 
     // MARK: - Double-Sided Industrial PBR Materials (Zero Black Backfaces)
@@ -174,7 +201,11 @@ public final class Robot3DSceneRig {
         let maxV = SIMD3<Float>(maxLocal.x, maxLocal.y, maxLocal.z)
         let span = maxV - minV
 
-        if simd_length(span) > 0.01 {
+        let isFiniteBox = minV.x.isFinite && minV.y.isFinite && minV.z.isFinite
+            && maxV.x.isFinite && maxV.y.isFinite && maxV.z.isFinite
+            && span.x.isFinite && span.y.isFinite && span.z.isFinite
+
+        if isFiniteBox && simd_length(span) > 0.01 && simd_length(span) < 200.0 {
             // Sit ground robots/arms/hands neatly on y = 0; hover aerial/marine vehicles slightly above floor
             let hoverOffset: Float
             switch modelType {
@@ -189,9 +220,9 @@ public final class Robot3DSceneRig {
             rootBodyNode.position = baseRootPosition
 
             let centerY = span.y * 0.5 + hoverOffset
-            let radius = max(0.18, simd_length(span) * 0.52)
+            let radius = max(0.18, min(18.0, simd_length(span) * 0.52))
             let fovRad: Float = 40.0 * .pi / 180.0
-            let dist = (radius / sin(fovRad * 0.5)) * 1.18
+            let dist = max(0.35, min(35.0, (radius / sin(fovRad * 0.5)) * 1.18))
 
             // Choose an iconic 3/4 view angle suited for each morphology
             let dir: SIMD3<Float>
@@ -212,7 +243,7 @@ public final class Robot3DSceneRig {
             defaultCameraPos = SCNVector3(camPos.x, camPos.y, camPos.z)
 
             // Scale floor proportionally to robot size
-            let floorScale = max(1.0, radius * 3.8)
+            let floorScale = max(1.0, min(12.0, radius * 3.8))
             floorNode?.scale = SCNVector3(floorScale, floorScale, floorScale)
         }
         resetCamera()
@@ -304,8 +335,10 @@ public final class Robot3DSceneRig {
         normalizeToExtent: Float? = nil
     ) -> SCNNode? {
         guard let meshNode = STLMeshLoader.shared.loadBundled(name: name, normalizeToExtent: normalizeToExtent, material: material) else {
+            if !missingMeshNames.contains(name) { missingMeshNames.append(name) }
             return nil
         }
+        loadedMeshCount += 1
         if let jointTag { tagSubtree(meshNode, jointID: jointTag) }
         parent.addChildNode(meshNode)
         return meshNode
@@ -391,16 +424,32 @@ public final class Robot3DSceneRig {
             linkNodes[link.id] = lNode
         }
 
+        var attachedChildren = Set<String>()
         if let rootID = spec.rootLinkID(), let rootLinkNode = linkNodes[rootID] {
             rootContainer.addChildNode(rootLinkNode)
+            attachedChildren.insert(rootID)
         } else if let first = spec.links.first, let node = linkNodes[first.id] {
             rootContainer.addChildNode(node)
+            attachedChildren.insert(first.id)
         }
 
         for j in spec.joints {
-            guard let parentNode = linkNodes[j.parent], let childNode = linkNodes[j.child] else {
+            guard j.parent != j.child,
+                  !attachedChildren.contains(j.child),
+                  let parentNode = linkNodes[j.parent],
+                  let childNode = linkNodes[j.child] else {
                 continue
             }
+            // Prevent SceneKit hierarchy cycle exception on malformed URDFs
+            var ancestor: SCNNode? = parentNode
+            var createsCycle = false
+            while let a = ancestor {
+                if a === childNode { createsCycle = true; break }
+                ancestor = a.parent
+            }
+            if createsCycle { continue }
+
+            attachedChildren.insert(j.child)
             let jNode = SCNNode()
             jNode.name = "joint:\(j.id)"
             let origin = j.origin ?? DynamicPose3D()
@@ -489,17 +538,27 @@ public final class Robot3DSceneRig {
             let node: SCNNode
             if let hit = assets[rawName.lowercased()] ?? assets[cleanBase] ?? assets["stem::" + cleanStem],
                let loaded = STLMeshLoader.shared.load(data: hit.data, cacheKey: hit.key, material: material) {
+                loadedMeshCount += 1
                 node = loaded
             } else if let bundled = STLMeshLoader.shared.loadBundled(name: cleanBase, material: material)
                 ?? STLMeshLoader.shared.loadBundled(name: cleanStem, material: material) {
+                loadedMeshCount += 1
                 node = bundled
             } else {
-                let fallback = SCNBox(width: 0.08, height: 0.08, length: 0.08, chamferRadius: 0.008)
-                fallback.materials = [material]
+                let displayName = meshURL.lastPathComponent.isEmpty ? rawName : meshURL.lastPathComponent
+                if !displayName.isEmpty && !missingMeshNames.contains(displayName) {
+                    missingMeshNames.append(displayName)
+                }
+                let warnMat = pbrMat(UIColor(red: 0.95, green: 0.52, blue: 0.14, alpha: 0.55), metalness: 0.05, roughness: 0.5)
+                let fallback = SCNBox(width: 0.06, height: 0.06, length: 0.06, chamferRadius: 0.008)
+                fallback.materials = [warnMat]
                 node = SCNNode(geometry: fallback)
             }
             if let s = vis.scale, s.count >= 3 {
-                node.scale = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
+                let sx = Float(s[0]).isFinite ? Float(s[0]) : 1.0
+                let sy = Float(s[1]).isFinite ? Float(s[1]) : 1.0
+                let sz = Float(s[2]).isFinite ? Float(s[2]) : 1.0
+                node.scale = SCNVector3(sx, sy, sz)
             }
             return node
 
@@ -1025,19 +1084,19 @@ public final class Robot3DSceneRig {
         currentlyCollidingLinks = collidingLinks
 
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.08
+        SCNTransaction.animationDuration = 0.0
 
-        // Collect all nodes that should be highlighted red
         var targetNodeIDs = Set<ObjectIdentifier>()
         var targetNodes: [SCNNode] = []
 
         func collectMeshNodes(from root: SCNNode, stopAtChildJoint: Bool) {
-            if let name = root.name, name.hasPrefix("gizmo:") { return }
+            if let name = root.name, name.hasPrefix("gizmo:") || name.hasPrefix("tf:") { return }
             if let geom = root.geometry, !jointIndicators.values.contains(where: { $0 === root }) {
                 let oid = ObjectIdentifier(root)
                 if originalGeometryMaterials[oid] == nil {
                     originalGeometryMaterials[oid] = geom.materials
                 }
+                trackedHighlightNodes[oid] = WeakSCNNode(node: root)
                 if targetNodeIDs.insert(oid).inserted {
                     targetNodes.append(root)
                 }
@@ -1059,16 +1118,14 @@ public final class Robot3DSceneRig {
             }
         }
 
-        // Restore nodes that cleared collision
         let alertMat = collisionAlertMat
         for oid in highlightedNodes where !targetNodeIDs.contains(oid) {
-            if let node = findNode(withID: oid, under: rootBodyNode),
+            if let node = trackedHighlightNodes[oid]?.node,
                let orig = originalGeometryMaterials[oid] {
                 node.geometry?.materials = orig
             }
         }
 
-        // Apply red alert material to newly colliding nodes
         for node in targetNodes {
             let oid = ObjectIdentifier(node)
             if !highlightedNodes.contains(oid) {
@@ -1080,12 +1137,110 @@ public final class Robot3DSceneRig {
         SCNTransaction.commit()
     }
 
-    private func findNode(withID id: ObjectIdentifier, under root: SCNNode) -> SCNNode? {
-        if ObjectIdentifier(root) == id { return root }
-        for child in root.childNodes {
-            if let found = findNode(withID: id, under: child) { return found }
+    // MARK: - RViz TF2 Axis Triad Overlay & 3D Trajectory Trail
+
+    public func setTFOverlayVisible(_ visible: Bool) {
+        guard visible != tfOverlayVisible else { return }
+        tfOverlayVisible = visible
+        if visible && tfTriadNodes.isEmpty {
+            for (jID, node) in jointNodes {
+                let triad = Self.makeAxisTriadNode(length: 0.09, name: "tf:\(jID)")
+                node.addChildNode(triad)
+                tfTriadNodes.append(triad)
+            }
+            let rootTriad = Self.makeAxisTriadNode(length: 0.14, name: "tf:world")
+            rootBodyNode.addChildNode(rootTriad)
+            tfTriadNodes.append(rootTriad)
         }
-        return nil
+        for t in tfTriadNodes {
+            t.isHidden = !visible
+        }
+    }
+
+    private static func makeAxisTriadNode(length: CGFloat, name: String) -> SCNNode {
+        let holder = SCNNode()
+        holder.name = name
+        let radius: CGFloat = max(0.0022, length * 0.03)
+        let specs: [(UIColor, SCNVector3, SCNVector3)] = [
+            (UIColor(red: 0.98, green: 0.25, blue: 0.25, alpha: 0.95), SCNVector3(Float(length * 0.5), 0, 0), SCNVector3(0, 0, -Float.pi / 2)),
+            (UIColor(red: 0.22, green: 0.88, blue: 0.36, alpha: 0.95), SCNVector3(0, Float(length * 0.5), 0), SCNVector3(0, 0, 0)),
+            (UIColor(red: 0.22, green: 0.56, blue: 1.0, alpha: 0.95), SCNVector3(0, 0, Float(length * 0.5)), SCNVector3(Float.pi / 2, 0, 0))
+        ]
+        for (color, pos, euler) in specs {
+            let cyl = SCNCylinder(radius: radius, height: length)
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = color
+            m.readsFromDepthBuffer = false
+            cyl.materials = [m]
+            let n = SCNNode(geometry: cyl)
+            n.name = name
+            n.position = pos
+            n.eulerAngles = euler
+            n.renderingOrder = 180
+            holder.addChildNode(n)
+        }
+        return holder
+    }
+
+    /// Renders a MoveIt/RViz-style 3D polyline showing the planned end-effector trajectory path.
+    public func setTrajectoryPath(_ points: [SIMD3<Float>]) {
+        trajectoryTrailNode?.removeFromParentNode()
+        trajectoryTrailNode = nil
+        let valid = points.filter { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }
+        guard valid.count >= 2 else { return }
+
+        let vertexData = valid.withUnsafeBytes { Data($0) }
+        let src = SCNGeometrySource(
+            data: vertexData,
+            semantic: .vertex,
+            vectorCount: valid.count,
+            usesFloatComponents: true,
+            componentsPerVector: 3,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: MemoryLayout<SIMD3<Float>>.stride
+        )
+        var indices: [UInt32] = []
+        indices.reserveCapacity((valid.count - 1) * 2)
+        for i in 0..<(valid.count - 1) {
+            indices.append(UInt32(i))
+            indices.append(UInt32(i + 1))
+        }
+        let idxData = indices.withUnsafeBytes { Data($0) }
+        let elem = SCNGeometryElement(
+            data: idxData,
+            primitiveType: .line,
+            primitiveCount: valid.count - 1,
+            bytesPerIndex: MemoryLayout<UInt32>.size
+        )
+        let geom = SCNGeometry(sources: [src], elements: [elem])
+        let mat = SCNMaterial()
+        mat.lightingModel = .constant
+        mat.diffuse.contents = UIColor(red: 0.30, green: 0.90, blue: 0.72, alpha: 0.95)
+        mat.readsFromDepthBuffer = false
+        geom.materials = [mat]
+
+        let node = SCNNode(geometry: geom)
+        node.name = "rviz:trajectory_trail"
+        node.renderingOrder = 170
+
+        // Add subtle waypoint dots at start & end
+        for (idx, pt) in [(0, valid.first!), (1, valid.last!)] {
+            let dot = SCNSphere(radius: 0.014)
+            let dm = SCNMaterial()
+            dm.lightingModel = .constant
+            dm.diffuse.contents = idx == 0 ? UIColor.systemGreen : UIColor.systemYellow
+            dm.readsFromDepthBuffer = false
+            dot.materials = [dm]
+            let dn = SCNNode(geometry: dot)
+            dn.simdPosition = pt
+            dn.renderingOrder = 175
+            node.addChildNode(dn)
+        }
+
+        scene.rootNode.addChildNode(node)
+        trajectoryTrailNode = node
     }
 
     /// Generic SceneKit-tree Cyclic Coordinate Descent (CCD) IK solver for ANY hot-loaded URDF or customRig!
@@ -1100,7 +1255,7 @@ public final class Robot3DSceneRig {
         guard !dynamicIKChainJointIDs.isEmpty, let tipNode = dynamicIKTipNode else {
             return currentAngles
         }
-        let specMap = Dictionary(uniqueKeysWithValues: specs.map { ($0.id, $0) })
+        let specMap = Dictionary(specs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var angles = currentAngles
 
         SCNTransaction.begin()

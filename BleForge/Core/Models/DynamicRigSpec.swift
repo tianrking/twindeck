@@ -100,15 +100,56 @@ public struct DynamicVisualSpec: Codable, Equatable, Sendable {
     }
 }
 
+public struct DynamicInertialSpec: Codable, Equatable, Sendable {
+    public var mass: Double
+    public var origin: DynamicPose3D?
+    public var ixx: Double
+    public var iyy: Double
+    public var izz: Double
+    public var ixy: Double
+    public var ixz: Double
+    public var iyz: Double
+
+    public init(
+        mass: Double = 0,
+        origin: DynamicPose3D? = nil,
+        ixx: Double = 0,
+        iyy: Double = 0,
+        izz: Double = 0,
+        ixy: Double = 0,
+        ixz: Double = 0,
+        iyz: Double = 0
+    ) {
+        self.mass = mass
+        self.origin = origin
+        self.ixx = ixx
+        self.iyy = iyy
+        self.izz = izz
+        self.ixy = ixy
+        self.ixz = ixz
+        self.iyz = iyz
+    }
+}
+
 public struct DynamicLinkSpec: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String?
     public var visuals: [DynamicVisualSpec]
+    public var collisions: [DynamicVisualSpec]?
+    public var inertial: DynamicInertialSpec?
 
-    public init(id: String, name: String? = nil, visuals: [DynamicVisualSpec] = []) {
+    public init(
+        id: String,
+        name: String? = nil,
+        visuals: [DynamicVisualSpec] = [],
+        collisions: [DynamicVisualSpec]? = nil,
+        inertial: DynamicInertialSpec? = nil
+    ) {
         self.id = id
         self.name = name
         self.visuals = visuals
+        self.collisions = collisions
+        self.inertial = inertial
     }
 }
 
@@ -244,7 +285,7 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
     }
 
     /// Finds the primary serial kinematic chain of revolute/continuous joints from root to either `ikTipLink`
-    /// or the deepest movable leaf link, enabling automatic multi-axis CCD IK for any custom robot arm.
+    /// or the deepest movable leaf link, enabling automatic multi-axis IK for any custom robot arm.
     public func primaryIKChain() -> (jointIDs: [String], tipLinkID: String?) {
         guard let root = rootLinkID() else { return ([], nil) }
         var outgoing: [String: [DynamicJointSpec]] = [:]
@@ -255,7 +296,9 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
         var bestChain: [String] = []
         var bestTip: String? = nil
 
-        func dfs(linkID: String, chain: [String]) {
+        func dfs(linkID: String, chain: [String], visited: Set<String>) {
+            guard !visited.contains(linkID) else { return }
+            let nextVisited = visited.union([linkID])
             if let explicitTip = ikTipLink, linkID == explicitTip {
                 bestChain = chain
                 bestTip = linkID
@@ -269,16 +312,16 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
                 }
                 return
             }
-            for j in children {
+            for j in children where !nextVisited.contains(j.child) {
                 var next = chain
                 if (j.type == .revolute || j.type == .continuous) && j.role != .wheel && j.role != .rotor && j.role != .tiltPod {
                     next.append(j.id)
                 }
-                dfs(linkID: j.child, chain: next)
+                dfs(linkID: j.child, chain: next, visited: nextVisited)
             }
         }
 
-        dfs(linkID: root, chain: [])
+        dfs(linkID: root, chain: [], visited: [])
         return (bestChain, bestTip)
     }
 }
@@ -361,6 +404,9 @@ public enum URDFParser {
         private var currentVisualColor: String?
         private var currentVisualMaterialName: String?
         private var currentTopMaterialName: String?
+        private var currentCollision: DynamicVisualSpec?
+        private var currentCollisionOrigin: DynamicPose3D?
+        private var currentInertial: DynamicInertialSpec?
 
         private var currentJoint: DynamicJointSpec?
 
@@ -416,6 +462,32 @@ public enum URDFParser {
                     currentVisualMaterialName = nil
                 }
 
+            case "collision":
+                if currentLink != nil {
+                    currentCollision = nil
+                    currentCollisionOrigin = nil
+                }
+
+            case "inertial":
+                if currentLink != nil {
+                    currentInertial = DynamicInertialSpec()
+                }
+
+            case "mass":
+                if elementStack.contains("inertial"), let m = attrs["value"].flatMap(Double.init) {
+                    currentInertial?.mass = m
+                }
+
+            case "inertia":
+                if elementStack.contains("inertial") {
+                    currentInertial?.ixx = attrs["ixx"].flatMap(Double.init) ?? 0
+                    currentInertial?.iyy = attrs["iyy"].flatMap(Double.init) ?? 0
+                    currentInertial?.izz = attrs["izz"].flatMap(Double.init) ?? 0
+                    currentInertial?.ixy = attrs["ixy"].flatMap(Double.init) ?? 0
+                    currentInertial?.ixz = attrs["ixz"].flatMap(Double.init) ?? 0
+                    currentInertial?.iyz = attrs["iyz"].flatMap(Double.init) ?? 0
+                }
+
             case "origin":
                 let pose = DynamicPose3D(
                     xyz: Self.parseVector3(attrs["xyz"], defaultValue: [0, 0, 0]),
@@ -423,33 +495,51 @@ public enum URDFParser {
                 )
                 if elementStack.contains("visual") {
                     currentVisualOrigin = pose
+                } else if elementStack.contains("collision") {
+                    currentCollisionOrigin = pose
+                } else if elementStack.contains("inertial") {
+                    currentInertial?.origin = pose
                 } else if currentJoint != nil {
                     currentJoint?.origin = pose
                 }
 
             case "mesh":
-                if elementStack.contains("visual"), let filename = attrs["filename"] {
+                if let filename = attrs["filename"] {
                     let scale = attrs["scale"].map { Self.parseVector3($0, defaultValue: [1, 1, 1]) }
-                    currentVisual = DynamicVisualSpec(type: .mesh, mesh: filename, scale: scale)
+                    let spec = DynamicVisualSpec(type: .mesh, mesh: filename, scale: scale)
+                    if elementStack.contains("visual") {
+                        currentVisual = spec
+                    } else if elementStack.contains("collision") {
+                        currentCollision = spec
+                    }
                 }
 
             case "box":
+                let size = Self.parseVector3(attrs["size"], defaultValue: [0.1, 0.1, 0.1])
+                let spec = DynamicVisualSpec(type: .box, size: size)
                 if elementStack.contains("visual") {
-                    let size = Self.parseVector3(attrs["size"], defaultValue: [0.1, 0.1, 0.1])
-                    currentVisual = DynamicVisualSpec(type: .box, size: size)
+                    currentVisual = spec
+                } else if elementStack.contains("collision") {
+                    currentCollision = spec
                 }
 
             case "cylinder":
+                let r = Double(attrs["radius"] ?? "0.05") ?? 0.05
+                let l = Double(attrs["length"] ?? "0.2") ?? 0.2
+                let spec = DynamicVisualSpec(type: .cylinder, radius: r, length: l)
                 if elementStack.contains("visual") {
-                    let r = Double(attrs["radius"] ?? "0.05") ?? 0.05
-                    let l = Double(attrs["length"] ?? "0.2") ?? 0.2
-                    currentVisual = DynamicVisualSpec(type: .cylinder, radius: r, length: l)
+                    currentVisual = spec
+                } else if elementStack.contains("collision") {
+                    currentCollision = spec
                 }
 
             case "sphere":
+                let r = Double(attrs["radius"] ?? "0.05") ?? 0.05
+                let spec = DynamicVisualSpec(type: .sphere, radius: r)
                 if elementStack.contains("visual") {
-                    let r = Double(attrs["radius"] ?? "0.05") ?? 0.05
-                    currentVisual = DynamicVisualSpec(type: .sphere, radius: r)
+                    currentVisual = spec
+                } else if elementStack.contains("collision") {
+                    currentCollision = spec
                 }
 
             case "joint":
@@ -539,6 +629,24 @@ public enum URDFParser {
                 currentVisualOrigin = nil
                 currentVisualColor = nil
                 currentVisualMaterialName = nil
+
+            case "collision":
+                if var link = currentLink, var col = currentCollision {
+                    col.origin = currentCollisionOrigin
+                    var list = link.collisions ?? []
+                    list.append(col)
+                    link.collisions = list
+                    currentLink = link
+                }
+                currentCollision = nil
+                currentCollisionOrigin = nil
+
+            case "inertial":
+                if var link = currentLink, let inr = currentInertial {
+                    link.inertial = inr
+                    currentLink = link
+                }
+                currentInertial = nil
 
             case "link":
                 if let link = currentLink {

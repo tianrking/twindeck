@@ -291,13 +291,13 @@ public enum TrajectoryPlanner {
         }
 
         // Guarantee exact final waypoint coordinate
-        if let lastSample = samples.last, lastSample.time < totalDuration - 1e-9 {
+        if let lastSample = samples.last, let lastWP = waypoints.last, lastSample.time < totalDuration - 1e-9 {
             samples.append(TrajectorySample(
                 time: totalDuration,
-                positions: waypoints.last!.jointAnglesDeg,
-                velocities: Dictionary(uniqueKeysWithValues: resolvedJointIDs.map { ($0, 0.0) }),
-                accelerations: Dictionary(uniqueKeysWithValues: resolvedJointIDs.map { ($0, 0.0) }),
-                segmentIndex: waypoints.count - 2
+                positions: lastWP.jointAnglesDeg,
+                velocities: Dictionary(resolvedJointIDs.map { ($0, 0.0) }, uniquingKeysWith: { first, _ in first }),
+                accelerations: Dictionary(resolvedJointIDs.map { ($0, 0.0) }, uniquingKeysWith: { first, _ in first }),
+                segmentIndex: max(0, waypoints.count - 2)
             ))
         }
 

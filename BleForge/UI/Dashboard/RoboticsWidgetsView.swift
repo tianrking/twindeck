@@ -298,20 +298,26 @@ public struct JointGroupWidget: View {
                 }
 
                 ForEach(joints) { joint in
-                    let currentTarget = coordinator.liveJointAngles[joint.id]
+                    let lo = min(joint.min, joint.max)
+                    let hi = max(lo + 1e-4, max(joint.min, joint.max))
+                    let rawStep = joint.step ?? ((hi - lo) <= 2.0 ? 0.005 : 1.0)
+                    let safeStep = (rawStep > 0 && rawStep <= (hi - lo)) ? rawStep : max(1e-4, (hi - lo) / 100.0)
+                    let rawTarget = coordinator.liveJointAngles[joint.id]
                         ?? joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
                         ?? joint.defaultValue
-                        ?? 0
+                        ?? lo
+                    let currentTarget = max(lo, min(hi, rawTarget.isFinite ? rawTarget : lo))
                     let feedback = joint.bindKey.flatMap { coordinator.telemetryValues[$0]?.doubleValue }
                     let unit = joint.unit ?? "°"
+                    let fmt = (hi - lo) <= 2.0 ? "%.3f%@" : "%.1f%@"
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(joint.label)
                                 .font(.caption.weight(.semibold))
                             Spacer()
-                            if coordinator.connectionState.isConnected, let fb = feedback {
-                                Text(String(format: "实际 %.1f%@", fb, unit))
+                            if coordinator.isAnyHardwareConnected, let fb = feedback {
+                                Text(String(format: L10n.bi("实际 ", "ACT ") + fmt, fb, unit))
                                     .font(.caption2.monospacedDigit())
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
@@ -319,7 +325,7 @@ public struct JointGroupWidget: View {
                                     .foregroundStyle(ForgeTheme.success)
                                     .clipShape(Capsule())
                             }
-                            Text(String(format: "目标 %.1f%@", currentTarget, unit))
+                            Text(String(format: L10n.bi("目标 ", "TGT ") + fmt, currentTarget, unit))
                                 .font(.caption.monospacedDigit().weight(.bold))
                                 .foregroundStyle(ForgeTheme.accent)
                                 .frame(minWidth: 74, alignment: .trailing)
@@ -327,7 +333,7 @@ public struct JointGroupWidget: View {
 
                         Slider(
                             value: Binding(
-                                get: { max(joint.min, min(joint.max, currentTarget)) },
+                                get: { currentTarget },
                                 set: { val in
                                     coordinator.setJointAngleLive(
                                         id: joint.id,
@@ -339,8 +345,8 @@ public struct JointGroupWidget: View {
                                     )
                                 }
                             ),
-                            in: joint.min...joint.max,
-                            step: joint.step ?? 1,
+                            in: lo...hi,
+                            step: safeStep,
                             onEditingChanged: { editing in
                                 if !editing {
                                     let val = coordinator.liveJointAngles[joint.id] ?? currentTarget
@@ -348,7 +354,7 @@ public struct JointGroupWidget: View {
                                     coordinator.setJointAngleLive(
                                         id: joint.id,
                                         bindKey: joint.bindKey,
-                                        displayAngle: val,
+                                        displayAngle: max(lo, min(hi, val)),
                                         action: widget.action ?? "set_joint",
                                         target: widget.target ?? "tx",
                                         forceSend: true

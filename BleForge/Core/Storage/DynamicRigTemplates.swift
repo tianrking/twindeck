@@ -174,50 +174,66 @@ public enum DynamicRigTemplates {
 
     public static func trackedMobileManipulator() -> ProfilePackage {
         let rig = CustomRigSpec(
-            name: "Mobile Manipulator (Husky + 4-DOF Arm + Prismatic)",
+            name: "Mobile Manipulator (Husky + Franka Panda STL)",
             upAxis: "z",
             vehicleControl: true,
-            ikTipLink: "tool_tip",
+            ikTipLink: "panda_hand_link",
             links: [
                 DynamicLinkSpec(id: "chassis", visuals: [
                     DynamicVisualSpec(type: .mesh, mesh: "husky_base.stl", colorHex: "#2B313B", metalness: 0.42, roughness: 0.42),
                     DynamicVisualSpec(type: .mesh, mesh: "husky_top.stl", colorHex: "#F2B81F", metalness: 0.28, roughness: 0.34)
-                ]),
-                DynamicLinkSpec(id: "wheel_fl", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)]),
-                DynamicLinkSpec(id: "wheel_fr", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)]),
-                DynamicLinkSpec(id: "wheel_rl", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)]),
-                DynamicLinkSpec(id: "wheel_rr", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)]),
-                DynamicLinkSpec(id: "arm_turret", visuals: [
-                    DynamicVisualSpec(type: .cylinder, radius: 0.075, length: 0.12, origin: DynamicPose3D(xyz: [0, 0, 0.06]), colorHex: "#38BDF8", metalness: 0.5, roughness: 0.3)
-                ]),
-                DynamicLinkSpec(id: "arm_upper", visuals: [
-                    DynamicVisualSpec(type: .box, size: [0.065, 0.065, 0.34], origin: DynamicPose3D(xyz: [0, 0, 0.17]), colorHex: "#E2E8F0", metalness: 0.3, roughness: 0.3)
-                ]),
-                DynamicLinkSpec(id: "arm_fore", visuals: [
-                    DynamicVisualSpec(type: .box, size: [0.055, 0.055, 0.28], origin: DynamicPose3D(xyz: [0, 0, 0.14]), colorHex: "#94A3B8", metalness: 0.55, roughness: 0.32)
-                ]),
-                DynamicLinkSpec(id: "arm_wrist", visuals: [
-                    DynamicVisualSpec(type: .cylinder, radius: 0.036, length: 0.10, origin: DynamicPose3D(xyz: [0, 0, 0.05]), colorHex: "#38BDF8", metalness: 0.45, roughness: 0.28)
-                ]),
-                DynamicLinkSpec(id: "tool_tip", visuals: [
-                    DynamicVisualSpec(type: .box, size: [0.03, 0.12, 0.03], origin: DynamicPose3D(xyz: [0, 0, 0.02]), colorHex: "#334155"),
-                    DynamicVisualSpec(type: .box, size: [0.022, 0.018, 0.09], origin: DynamicPose3D(xyz: [0, -0.04, 0.07]), colorHex: "#84CC16")
-                ]),
+                ], inertial: DynamicInertialSpec(mass: 46.0)),
+                DynamicLinkSpec(id: "wheel_fl", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)], inertial: DynamicInertialSpec(mass: 2.6)),
+                DynamicLinkSpec(id: "wheel_fr", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)], inertial: DynamicInertialSpec(mass: 2.6)),
+                DynamicLinkSpec(id: "wheel_rl", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)], inertial: DynamicInertialSpec(mass: 2.6)),
+                DynamicLinkSpec(id: "wheel_rr", visuals: [DynamicVisualSpec(type: .mesh, mesh: "husky_wheel.stl", colorHex: "#23262C", metalness: 0.12, roughness: 0.75)], inertial: DynamicInertialSpec(mass: 2.6)),
+                DynamicLinkSpec(id: "arm_base", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link0.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 3.1)),
+                DynamicLinkSpec(id: "arm_l1", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link1.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 2.8)),
+                DynamicLinkSpec(id: "arm_l2", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link2.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 2.4)),
+                DynamicLinkSpec(id: "arm_l3", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link3.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 2.0)),
+                DynamicLinkSpec(id: "arm_l4", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link4.stl", scale: [0.75, 0.75, 0.75], colorHex: "#3A414E", metalness: 0.35, roughness: 0.38)
+                ], inertial: DynamicInertialSpec(mass: 1.8)),
+                DynamicLinkSpec(id: "arm_l5", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link5.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 1.2)),
+                DynamicLinkSpec(id: "arm_l6", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link6.stl", scale: [0.75, 0.75, 0.75], colorHex: "#3A414E", metalness: 0.35, roughness: 0.38)
+                ], inertial: DynamicInertialSpec(mass: 1.0)),
+                DynamicLinkSpec(id: "arm_l7", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_link7.stl", scale: [0.75, 0.75, 0.75], colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 0.7)),
+                DynamicLinkSpec(id: "panda_hand_link", visuals: [
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_hand.stl", scale: [0.75, 0.75, 0.75], colorHex: "#3A414E", metalness: 0.35, roughness: 0.38),
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_finger.stl", scale: [0.75, 0.75, 0.75], origin: DynamicPose3D(xyz: [0, -0.026, 0.044], rpy: [0, 0, .pi]), colorHex: "#EEF1F6", metalness: 0.15, roughness: 0.28)
+                ], inertial: DynamicInertialSpec(mass: 0.73)),
                 DynamicLinkSpec(id: "jaw_slide", visuals: [
-                    DynamicVisualSpec(type: .box, size: [0.022, 0.018, 0.09], origin: DynamicPose3D(xyz: [0, 0.015, 0.07]), colorHex: "#84CC16")
-                ])
+                    DynamicVisualSpec(type: .mesh, mesh: "panda_finger.stl", scale: [0.75, 0.75, 0.75], colorHex: "#84CC16", metalness: 0.2, roughness: 0.3)
+                ], inertial: DynamicInertialSpec(mass: 0.05))
             ],
             joints: [
                 DynamicJointSpec(id: "w_fl", type: .continuous, parent: "chassis", child: "wheel_fl", origin: DynamicPose3D(xyz: [0.256, 0.285, 0.032]), axis: [0, 1, 0], role: .wheel),
                 DynamicJointSpec(id: "w_fr", type: .continuous, parent: "chassis", child: "wheel_fr", origin: DynamicPose3D(xyz: [0.256, -0.285, 0.032]), axis: [0, 1, 0], role: .wheel),
                 DynamicJointSpec(id: "w_rl", type: .continuous, parent: "chassis", child: "wheel_rl", origin: DynamicPose3D(xyz: [-0.256, 0.285, 0.032]), axis: [0, 1, 0], role: .wheel),
                 DynamicJointSpec(id: "w_rr", type: .continuous, parent: "chassis", child: "wheel_rr", origin: DynamicPose3D(xyz: [-0.256, -0.285, 0.032]), axis: [0, 1, 0], role: .wheel),
-                DynamicJointSpec(id: "arm_j1", label: "转台偏航 J1", type: .revolute, parent: "chassis", child: "arm_turret", origin: DynamicPose3D(xyz: [0.10, 0, 0.24]), axis: [0, 0, 1], min: -180, max: 180, defaultValue: 0),
-                DynamicJointSpec(id: "arm_j2", label: "大臂俯仰 J2", type: .revolute, parent: "arm_turret", child: "arm_upper", origin: DynamicPose3D(xyz: [0, 0, 0.12]), axis: [0, 1, 0], min: -85, max: 85, defaultValue: 20),
-                DynamicJointSpec(id: "arm_j3", label: "小臂俯仰 J3", type: .revolute, parent: "arm_upper", child: "arm_fore", origin: DynamicPose3D(xyz: [0, 0, 0.34]), axis: [0, 1, 0], min: -120, max: 120, defaultValue: 45),
-                DynamicJointSpec(id: "arm_j4", label: "腕部俯仰 J4", type: .revolute, parent: "arm_fore", child: "arm_wrist", origin: DynamicPose3D(xyz: [0, 0, 0.28]), axis: [0, 1, 0], min: -120, max: 120, defaultValue: 25),
-                DynamicJointSpec(id: "tip_fixed", type: .fixed, parent: "arm_wrist", child: "tool_tip", origin: DynamicPose3D(xyz: [0, 0, 0.10])),
-                DynamicJointSpec(id: "jaw_prismatic", label: "平移夹爪行程", type: .prismatic, parent: "tool_tip", child: "jaw_slide", origin: DynamicPose3D(xyz: [0, 0, 0]), axis: [0, 1, 0], min: 0.0, max: 0.055, defaultValue: 0.03, unit: "m")
+                DynamicJointSpec(id: "arm_mount", type: .fixed, parent: "chassis", child: "arm_base", origin: DynamicPose3D(xyz: [0.12, 0, 0.24])),
+                DynamicJointSpec(id: "arm_j1", label: "肩偏航 J1", type: .revolute, parent: "arm_base", child: "arm_l1", origin: DynamicPose3D(xyz: [0, 0, 0.250]), axis: [0, 0, 1], min: -166, max: 166, defaultValue: 0),
+                DynamicJointSpec(id: "arm_j2", label: "肩俯仰 J2", type: .revolute, parent: "arm_l1", child: "arm_l2", origin: DynamicPose3D(xyz: [0, 0, 0], rpy: [-.pi / 2, 0, 0]), axis: [0, 0, 1], min: -101, max: 101, defaultValue: -20),
+                DynamicJointSpec(id: "arm_j3", label: "上臂旋 J3", type: .revolute, parent: "arm_l2", child: "arm_l3", origin: DynamicPose3D(xyz: [0, -0.237, 0], rpy: [.pi / 2, 0, 0]), axis: [0, 0, 1], min: -166, max: 166, defaultValue: 0),
+                DynamicJointSpec(id: "arm_j4", label: "肘俯仰 J4", type: .revolute, parent: "arm_l3", child: "arm_l4", origin: DynamicPose3D(xyz: [0.062, 0, 0], rpy: [.pi / 2, 0, 0]), axis: [0, 0, 1], min: -176, max: -4, defaultValue: -90),
+                DynamicJointSpec(id: "arm_j5", label: "前臂旋 J5", type: .revolute, parent: "arm_l4", child: "arm_l5", origin: DynamicPose3D(xyz: [-0.062, 0.288, 0], rpy: [-.pi / 2, 0, 0]), axis: [0, 0, 1], min: -166, max: 166, defaultValue: 0),
+                DynamicJointSpec(id: "arm_j6", label: "腕俯仰 J6", type: .revolute, parent: "arm_l5", child: "arm_l6", origin: DynamicPose3D(xyz: [0, 0, 0], rpy: [.pi / 2, 0, 0]), axis: [0, 0, 1], min: -1, max: 215, defaultValue: 75),
+                DynamicJointSpec(id: "arm_j7", label: "法兰旋 J7", type: .revolute, parent: "arm_l6", child: "arm_l7", origin: DynamicPose3D(xyz: [0.066, 0, 0], rpy: [.pi / 2, 0, 0]), axis: [0, 0, 1], min: -166, max: 166, defaultValue: 0),
+                DynamicJointSpec(id: "hand_fixed", type: .fixed, parent: "arm_l7", child: "panda_hand_link", origin: DynamicPose3D(xyz: [0, 0, 0.080], rpy: [0, 0, -.pi / 4])),
+                DynamicJointSpec(id: "jaw_prismatic", label: "平移夹爪行程", type: .prismatic, parent: "panda_hand_link", child: "jaw_slide", origin: DynamicPose3D(xyz: [0, 0.026, 0.044]), axis: [0, 1, 0], min: 0.0, max: 0.04, defaultValue: 0.015, unit: "m")
             ]
         )
 

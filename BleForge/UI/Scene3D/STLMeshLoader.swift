@@ -93,17 +93,18 @@ public final class STLMeshLoader {
         }
 
         var finalPositions = positions
-        if let targetExtent = normalizeToExtent, targetExtent > 0 {
+        if let targetExtent = normalizeToExtent, targetExtent > 0, targetExtent.isFinite {
             var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
             var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
             for p in finalPositions {
+                guard p.x.isFinite && p.y.isFinite && p.z.isFinite else { continue }
                 lo = simd_min(lo, p)
                 hi = simd_max(hi, p)
             }
             let center = (lo + hi) * 0.5
             let span = hi - lo
             let maxDim = max(span.x, max(span.y, span.z))
-            if maxDim > 1e-6 {
+            if maxDim.isFinite && maxDim > 1e-6 {
                 let scale = targetExtent / maxDim
                 for i in 0..<finalPositions.count {
                     finalPositions[i] = (finalPositions[i] - center) * scale
@@ -112,6 +113,7 @@ public final class STLMeshLoader {
         }
 
         let vertexCount = finalPositions.count
+        guard vertexCount >= 3, vertexCount % 3 == 0 else { return nil }
         let posData = finalPositions.withUnsafeBytes { Data($0) }
         let normData = normals.withUnsafeBytes { Data($0) }
 
@@ -155,7 +157,7 @@ public final class STLMeshLoader {
             let triCount = data.withUnsafeBytes { raw -> Int in
                 Int(raw.loadUnaligned(fromByteOffset: 80, as: UInt32.self).littleEndian)
             }
-            if triCount > 0 && 84 + triCount * 50 == data.count {
+            if triCount > 0 && triCount <= 2_000_000 && 84 + triCount * 50 == data.count {
                 var positions: [SIMD3<Float>] = []
                 var normals: [SIMD3<Float>] = []
                 positions.reserveCapacity(triCount * 3)
@@ -183,24 +185,32 @@ public final class STLMeshLoader {
                             raw.loadUnaligned(fromByteOffset: offset + 40, as: Float.self),
                             raw.loadUnaligned(fromByteOffset: offset + 44, as: Float.self)
                         )
+                        offset += 50
+
+                        guard v0.x.isFinite && v0.y.isFinite && v0.z.isFinite &&
+                              v1.x.isFinite && v1.y.isFinite && v1.z.isFinite &&
+                              v2.x.isFinite && v2.y.isFinite && v2.z.isFinite else {
+                            continue
+                        }
 
                         // Always compute clean geometric triangle normal to avoid dark/broken normals in CAD STLs
                         let cross = simd_cross(v1 - v0, v2 - v0)
                         let len = simd_length(cross)
                         let n: SIMD3<Float>
-                        if len > 1e-7 {
+                        if len.isFinite && len > 1e-7 {
                             n = cross / len
                         } else {
                             let fileN = SIMD3<Float>(nx, ny, nz)
-                            n = simd_length_squared(fileN) > 1e-6 ? simd_normalize(fileN) : SIMD3<Float>(0, 1, 0)
+                            n = (fileN.x.isFinite && fileN.y.isFinite && fileN.z.isFinite && simd_length_squared(fileN) > 1e-6)
+                                ? simd_normalize(fileN)
+                                : SIMD3<Float>(0, 1, 0)
                         }
 
                         positions.append(v0); positions.append(v1); positions.append(v2)
                         normals.append(n); normals.append(n); normals.append(n)
-                        offset += 50
                     }
                 }
-                return (positions, normals)
+                return positions.isEmpty ? nil : (positions, normals)
             }
         }
 
@@ -215,12 +225,13 @@ public final class STLMeshLoader {
             if trimmed.hasPrefix("vertex ") {
                 let comps = trimmed.split(separator: " ")
                 if comps.count >= 4,
-                   let x = Float(comps[1]), let y = Float(comps[2]), let z = Float(comps[3]) {
+                   let x = Float(comps[1]), let y = Float(comps[2]), let z = Float(comps[3]),
+                   x.isFinite && y.isFinite && z.isFinite {
                     triVerts.append(SIMD3<Float>(x, y, z))
                     if triVerts.count == 3 {
                         let cross = simd_cross(triVerts[1] - triVerts[0], triVerts[2] - triVerts[0])
                         let len = simd_length(cross)
-                        let n = len > 1e-6 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                        let n = (len.isFinite && len > 1e-6) ? (cross / len) : SIMD3<Float>(0, 1, 0)
                         positions.append(contentsOf: triVerts)
                         normals.append(contentsOf: [n, n, n])
                         triVerts.removeAll(keepingCapacity: true)
