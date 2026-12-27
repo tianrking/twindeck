@@ -70,6 +70,12 @@ public final class AppCoordinator: ObservableObject {
     @Published public var mqttConnected: Bool = false
     @Published public var mqttStatusText: String = L10n.bi("未连接", "Standby")
 
+    // Wi-Fi Direct Hardware Transport State (UDP / TCP / PX4 MAVLink UDP / ROSBridge WS)
+    @Published public var wifiConfig: WiFiTransportConfig = WiFiTransportConfig()
+    @Published public var wifiConnectionState: WiFiConnectionState = .disconnected
+    @Published public var wifiRxPackets: Int = 0
+    @Published public var wifiTxPackets: Int = 0
+
     // Channel 2: Hardware BLE Self-Describing State
     @Published public var selfDescribingProgress: SelfDescribingProgress = .idle
     @Published public var autoFetchSelfDescribing: Bool = AppPreferences.shared.autoFetchSelfDescribing {
@@ -89,6 +95,12 @@ public final class AppCoordinator: ObservableObject {
     public let relayClient = RelayClient()
     public let mqttClient = MQTTClient()
     public let selfDescribingLoader = SelfDescribingLoader()
+    private let mavlinkUDPTransport = MAVLinkUDPTransport()
+    private let rawUDPTransport = RawSocketTransport(kind: .rawUDP)
+    private let rawTCPTransport = RawSocketTransport(kind: .rawTCP)
+    private let rosBridgeTransport = ROSBridgeWebSocketTransport()
+    private var activeWiFiTransport: WiFiTransportProtocol?
+    private let wifiConfigKey = "eu.w0x7ce.twindeck.wifi_config"
     private let realTransport = CoreBluetoothTransport()
     private let mockTransport = MockBLETransport()
     public var activeTransport: BLETransport {
@@ -122,10 +134,12 @@ public final class AppCoordinator: ObservableObject {
 
         bindTransportCallbacks(realTransport)
         bindTransportCallbacks(mockTransport)
+        bindWiFiTransportCallbacks()
         bindChannel1Callbacks()
         bindChannel2Callbacks()
         bindChannel3Callbacks()
         loadPersistedChannelConfigs()
+        loadWiFiConfig()
 
         _ = applyHotReload(initial, silentBanner: true, persist: false)
         startTelemetryFlushTimer()
@@ -546,6 +560,121 @@ public final class AppCoordinator: ObservableObject {
         activeTransport.disconnect()
     }
 
+    // MARK: - Wi-Fi Direct Hardware Transport (UDP / TCP / PX4 MAVLink / ROSBridge WS)
+
+    public var isAnyHardwareConnected: Bool {
+        connectionState.isConnected || wifiConnectionState.isConnected
+    }
+
+    public func connectWiFi() {
+        disconnectWiFi()
+        saveWiFiConfig()
+        let transport: WiFiTransportProtocol
+        switch wifiConfig.kind {
+        case .mavlinkUDP: transport = mavlinkUDPTransport
+        case .rawUDP: transport = rawUDPTransport
+        case .rawTCP: transport = rawTCPTransport
+        case .rosBridgeWS: transport = rosBridgeTransport
+        }
+        activeWiFiTransport = transport
+        transport.connect(config: wifiConfig)
+    }
+
+    public func disconnectWiFi() {
+        activeWiFiTransport?.disconnect()
+        activeWiFiTransport = nil
+        wifiConnectionState = .disconnected
+    }
+
+    public func sendRawWiFi(_ data: Data) {
+        guard wifiConnectionState.isConnected, let t = activeWiFiTransport else { return }
+        t.send(data)
+        wifiTxPackets += 1
+    }
+
+    public func sendJointStateOverWiFi(_ jointsDeg: [String: Double]) {
+        guard wifiConnectionState.isConnected else { return }
+        if wifiConfig.kind == .rosBridgeWS {
+            rosBridgeTransport.publishJointState(jointsDeg)
+            wifiTxPackets += 1
+        }
+    }
+
+    public func publishTrajectoryOverWiFi(_ trajectory: PlannedTrajectory) {
+        guard wifiConnectionState.isConnected else { return }
+        if wifiConfig.kind == .rosBridgeWS {
+            rosBridgeTransport.publishTrajectory(trajectory)
+            wifiTxPackets += 1
+        }
+    }
+
+    public func sendTwistOverWiFi(linearX: Double, linearY: Double = 0, linearZ: Double = 0, angularZ: Double = 0) {
+        guard wifiConnectionState.isConnected else { return }
+        if wifiConfig.kind == .rosBridgeWS {
+            rosBridgeTransport.publishTwist(linearX: linearX, linearY: linearY, linearZ: linearZ, angularZ: angularZ)
+            wifiTxPackets += 1
+        }
+    }
+
+    public func saveWiFiConfig() {
+        if let data = try? JSONEncoder().encode(wifiConfig) {
+            UserDefaults.standard.set(data, forKey: wifiConfigKey)
+        }
+    }
+
+    private func loadWiFiConfig() {
+        guard let data = UserDefaults.standard.data(forKey: wifiConfigKey),
+              let saved = try? JSONDecoder().decode(WiFiTransportConfig.self, from: data) else { return }
+        wifiConfig = saved
+    }
+
+    private func bindWiFiTransportCallbacks() {
+        let all: [WiFiTransportProtocol] = [mavlinkUDPTransport, rawUDPTransport, rawTCPTransport, rosBridgeTransport]
+        for t in all {
+            t.onStateChanged = { [weak self, weak t] state in
+                Task { @MainActor in
+                    guard let self, self.activeWiFiTransport === t else { return }
+                    self.wifiConnectionState = state
+                }
+            }
+            t.onDataReceived = { [weak self, weak t] _ in
+                Task { @MainActor in
+                    guard let self, self.activeWiFiTransport === t else { return }
+                    self.wifiRxPackets += 1
+                }
+            }
+            t.onTelemetryDecoded = { [weak self, weak t] values in
+                Task { @MainActor in
+                    guard let self, self.activeWiFiTransport === t else { return }
+                    let now = Date()
+                    for (k, v) in values {
+                        self.pendingTelemetry[k] = v
+                        if let num = v.doubleValue {
+                            var list = self.pendingChartPoints[k] ?? []
+                            list.append(ChartSample(timestamp: now, value: num))
+                            self.pendingChartPoints[k] = list
+                        }
+                    }
+                }
+            }
+            t.onJointStatesReceived = { [weak self, weak t] jointMap in
+                Task { @MainActor in
+                    guard let self, self.activeWiFiTransport === t else { return }
+                    for (id, deg) in jointMap {
+                        self.liveJointAngles[id] = deg
+                        self.pendingTelemetry[id] = .double(deg)
+                    }
+                }
+            }
+            t.onLog = { [weak self, weak t] dir, tag, msg, hex in
+                Task { @MainActor in
+                    guard let self, self.activeWiFiTransport === t else { return }
+                    self.appendLog(dir, tag, msg, hex)
+                }
+            }
+        }
+    }
+
     public func writeRaw(serviceUUID: String?, characteristicUUID: String, data: Data, mode: BLEWriteMode = .withResponse, fromWS: Bool = false) {
         do {
             try activeTransport.write(serviceUUID: serviceUUID, characteristicUUID: characteristicUUID, data: data, mode: mode)
@@ -810,13 +939,16 @@ public final class AppCoordinator: ObservableObject {
             telemetryValues[bk] = .double(displayAngle)
         }
 
-        // Throttle BLE packet transmission using global preference (10/20/30 Hz) while always sending final release frame
+        // Throttle BLE/Wi-Fi packet transmission using global preference (10/20/30 Hz) while always sending final release frame
         let now = Date()
         let last = lastJointBLESendAt[id] ?? .distantPast
         if forceSend || now.timeIntervalSince(last) >= AppPreferences.shared.bleCommandMinInterval {
             lastJointBLESendAt[id] = now
             let synthetic = WidgetSpec(id: "live_joint_\(id)", type: .jointGroup, title: id, action: action, target: target)
             triggerWidget(synthetic, value: .object(["joint": .string(id), "value": .double(hardwareAngle ?? displayAngle)]))
+            if wifiConnectionState.isConnected && wifiConfig.kind == .rosBridgeWS {
+                sendJointStateOverWiFi(liveJointAngles)
+            }
         }
     }
 
@@ -828,8 +960,18 @@ public final class AppCoordinator: ObservableObject {
         }
 
         // Local 3D digital-twin simulation feedback when offline (so joysticks, modes, takeoff, VTOL animate 3D live)
-        if !connectionState.isConnected {
+        if !isAnyHardwareConnected {
             applyLocalVehicleSimulation(action: widget.action, value: value)
+        }
+
+        // Forward velocity joystick commands directly as ROS2 geometry_msgs/Twist when ROSBridge is connected
+        if wifiConnectionState.isConnected && wifiConfig.kind == .rosBridgeWS,
+           let action = widget.action,
+           (action == "cmd_vel_xy" || action == "vel_xy" || action == "dog_vel"),
+           case .object(let obj) = value {
+            let x = obj["x"]?.doubleValue ?? 0
+            let y = obj["y"]?.doubleValue ?? 0
+            sendTwistOverWiFi(linearX: y, linearY: 0, linearZ: 0, angularZ: -x)
         }
 
         // 1. Script-backed encode if action is configured and runtime has a script
@@ -870,12 +1012,22 @@ public final class AppCoordinator: ObservableObject {
 
     private func sendToAlias(_ alias: String?, bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
+
+        // Forward raw bytes to Wi-Fi Direct UDP/TCP/MAVLink socket when connected
+        if wifiConnectionState.isConnected && wifiConfig.kind != .rosBridgeWS {
+            sendRawWiFi(Data(bytes))
+        }
+
         guard let alias, let endpoint = activePackage.manifest.gatt[alias] else {
-            appendLog(.error, "GATT", "未找到目标端点别名: \(alias ?? "nil")")
+            if !wifiConnectionState.isConnected {
+                appendLog(.error, "GATT", "未找到目标端点别名: \(alias ?? "nil")")
+            }
             return
         }
         guard connectionState.isConnected else {
-            appendLog(.error, "BLE", "设备未连接，已生成帧但未发送", ProtocolCryptoHelper.toHex(bytes))
+            if !wifiConnectionState.isConnected {
+                appendLog(.error, "BLE", "设备未连接，已生成帧但未发送", ProtocolCryptoHelper.toHex(bytes))
+            }
             return
         }
         writeRaw(

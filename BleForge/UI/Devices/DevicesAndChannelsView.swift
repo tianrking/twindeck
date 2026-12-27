@@ -5,6 +5,7 @@ public struct DevicesAndChannelsView: View {
     @ObservedObject private var l10n = LocalizationManager.shared
     @State private var showChannelSheet = false
     @State private var showGlobalSettings = false
+    @State private var wifiPortText: String = ""
 
     public var body: some View {
         NavigationStack {
@@ -91,6 +92,8 @@ public struct DevicesAndChannelsView: View {
                         Label(L10n.bi("配置热重载通道 (LAN / Relay / MQTT)", "Configure Hot-Reload Channels"), systemImage: "slider.horizontal.3")
                     }
                 }
+
+                wifiDirectSection
 
                 Section(L10n.bi("蓝牙通信模式", "BLE Transport")) {
                     Picker(L10n.bi("传输后端", "Backend"), selection: Binding(
@@ -253,6 +256,114 @@ public struct DevicesAndChannelsView: View {
                     Button(coordinator.isScanning ? L10n.bi("停止扫描", "Stop") : L10n.bi("扫描", "Scan")) {
                         coordinator.isScanning ? coordinator.stopScan() : coordinator.startScan()
                     }
+                }
+            }
+            .onAppear {
+                if wifiPortText.isEmpty {
+                    wifiPortText = String(coordinator.wifiConfig.port)
+                }
+            }
+        }
+    }
+
+    private var wifiDirectSection: some View {
+        Section(L10n.bi("Wi-Fi 直连硬件 (UDP / TCP / ROS 2)", "Wi-Fi Direct Hardware (UDP / TCP / ROS 2)")) {
+            Picker(L10n.bi("协议类型", "Protocol"), selection: Binding(
+                get: { coordinator.wifiConfig.kind },
+                set: { newKind in
+                    coordinator.wifiConfig.kind = newKind
+                    coordinator.wifiConfig.port = newKind.defaultPort
+                    wifiPortText = String(newKind.defaultPort)
+                    coordinator.saveWiFiConfig()
+                }
+            )) {
+                ForEach(WiFiTransportKind.allCases) { kind in
+                    Label(kind.localizedName, systemImage: kind.symbolName).tag(kind)
+                }
+            }
+
+            HStack(spacing: 10) {
+                TextField(L10n.bi("主机 IP / 域名", "Host / IP"), text: $coordinator.wifiConfig.host)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .font(.subheadline.monospaced())
+                Divider().frame(height: 18)
+                TextField(L10n.bi("端口", "Port"), text: $wifiPortText)
+                    .keyboardType(.numberPad)
+                    .font(.subheadline.monospaced())
+                    .frame(width: 68)
+                    .onChange(of: wifiPortText) { _, newVal in
+                        if let p = UInt16(newVal), p > 0 {
+                            coordinator.wifiConfig.port = p
+                        }
+                    }
+            }
+
+            if coordinator.wifiConfig.kind == .rosBridgeWS {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L10n.bi("订阅", "Sub")).font(.caption2).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                        TextField("/joint_states", text: $coordinator.wifiConfig.rosJointStatesTopic)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+                    }
+                    HStack {
+                        Text(L10n.bi("关节", "Cmd")).font(.caption2).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                        TextField("/joint_commands", text: $coordinator.wifiConfig.rosJointCommandTopic)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+                    }
+                    HStack {
+                        Text(L10n.bi("轨迹", "Traj")).font(.caption2).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                        TextField("/joint_trajectory", text: $coordinator.wifiConfig.rosTrajectoryTopic)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+                    }
+                    HStack {
+                        Text(L10n.bi("速度", "Twist")).font(.caption2).foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                        TextField("/cmd_vel", text: $coordinator.wifiConfig.rosCmdVelTopic)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.caption.monospaced())
+                    }
+                }
+            }
+
+            HStack {
+                Circle()
+                    .fill(coordinator.wifiConnectionState.isConnected ? ForgeTheme.success : Color.secondary.opacity(0.45))
+                    .frame(width: 9, height: 9)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(coordinator.wifiConnectionState.statusText)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Text("RX \(coordinator.wifiRxPackets) · TX \(coordinator.wifiTxPackets)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if coordinator.wifiConnectionState.isConnected {
+                    Button(L10n.bi("断开", "Disconnect"), role: .destructive) {
+                        coordinator.disconnectWiFi()
+                        ForgeHaptics.medium()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button(L10n.bi("连接", "Connect")) {
+                        if let p = UInt16(wifiPortText), p > 0 {
+                            coordinator.wifiConfig.port = p
+                        }
+                        coordinator.connectWiFi()
+                        ForgeHaptics.medium()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ForgeTheme.accent)
+                    .controlSize(.small)
                 }
             }
         }

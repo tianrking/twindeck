@@ -30,6 +30,7 @@ targets:
           - "-Wno-documentation"
     dependencies:
       - sdk: libz.tbd
+      - sdk: Accelerate.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.w0x7ce.twindeck
