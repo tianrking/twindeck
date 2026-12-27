@@ -27,11 +27,13 @@ final class DynamicRigAndURDFTests: XCTestCase {
         let rigSpec = try XCTUnwrap(pkg.resolvedCustomRig())
         let sceneRig = Robot3DSceneRig(modelType: .custom, customRig: rigSpec, assets: [:], rigSignature: pkg.rigSignature)
 
-        // 4 rolling wheels + 4 revolute arm joints + 1 prismatic linear gripper
+        // 4 rolling Husky wheels + 7 real Franka Panda revolute arm joints + 1 prismatic linear gripper
         XCTAssertEqual(sceneRig.rollingWheelNodes.count, 4)
-        XCTAssertEqual(sceneRig.jointNodes.count, 5)
+        XCTAssertEqual(sceneRig.jointNodes.count, 8)
         XCTAssertTrue(sceneRig.isDynamicVehicle)
-        XCTAssertEqual(sceneRig.dynamicIKChainJointIDs, ["arm_j1", "arm_j2", "arm_j3", "arm_j4"])
+        XCTAssertEqual(sceneRig.dynamicIKChainJointIDs, ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6", "arm_j7"])
+        XCTAssertTrue(sceneRig.missingMeshNames.isEmpty, "Mobile Manipulator missing real STL meshes: \(sceneRig.missingMeshNames)")
+        XCTAssertGreaterThanOrEqual(sceneRig.loadedMeshCount, 12)
 
         // Test prismatic joint translates linearly along Y axis
         let jawNode = try XCTUnwrap(sceneRig.jointNodes["jaw_prismatic"])
@@ -42,7 +44,7 @@ final class DynamicRigAndURDFTests: XCTestCase {
         // Test generic SceneKit-tree CCD IK moves tip closer to target while locking arm_j1
         let beforeTip = try XCTUnwrap(sceneRig.currentDynamicTipWorldPosition())
         let target = beforeTip + SIMD3<Float>(0.18, -0.14, 0.0)
-        let initialAngles: [String: Double] = ["arm_j1": 15, "arm_j2": 20, "arm_j3": 45, "arm_j4": 25]
+        let initialAngles: [String: Double] = ["arm_j1": 15, "arm_j2": -20, "arm_j3": 10, "arm_j4": -90, "arm_j5": 0, "arm_j6": 75, "arm_j7": 0]
         let locked: Set<String> = ["arm_j1"]
         let solved = sceneRig.solveDynamicTreeCCD(
             targetWorld: target,
