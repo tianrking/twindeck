@@ -200,8 +200,9 @@ public enum JacobianIKSolver {
         var rot = simd_normalize(baseOrientation)
         for j in joints {
             let q = simd_quatf(angle: j.angleDeg * .pi / 180.0, axis: j.axis)
-            rot = simd_normalize(rot * q)
+            rot = simd_normalize(rot * j.mount * q)
             pos += rot.act(j.linkOffset)
+            rot = simd_normalize(rot * j.tool)
         }
         return KinematicPose(position: pos, orientation: rot)
     }
@@ -265,7 +266,7 @@ public enum JacobianIKSolver {
                 id: j.id,
                 isPrismatic: false,
                 originPosition: prevOffset,
-                originOrientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+                originOrientation: j.mount,
                 axis: j.axis,
                 minValue: j.minDeg,
                 maxValue: j.maxDeg,
@@ -274,7 +275,7 @@ public enum JacobianIKSolver {
             ))
             prevOffset = j.linkOffset
         }
-        return (out, prevOffset, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
+        return (out, prevOffset, joints.last?.tool ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
     }
 
     /// Extracts the primary serial chain from any `CustomRigSpec` / URDF, collapsing fixed joints
@@ -393,7 +394,7 @@ public enum JacobianIKSolver {
         }
 
         let converted = toGeneralChain(joints)
-        var res = solveGeneral(
+        let res = solveGeneral(
             chain: converted.chain,
             tipLocalPosition: converted.tipLocalPosition,
             tipLocalOrientation: converted.tipLocalOrientation,
@@ -518,6 +519,8 @@ public enum JacobianIKSolver {
         let startPose = forwardKinematicsPose(joints: joints, basePosition: options.basePosition, baseOrientation: options.baseOrientation)
         let dist = simd_distance(startPose.position, targetPose.position)
         let rotAngle = simd_length(KinematicPose.orientationError(from: startPose.orientation, to: targetPose.orientation))
+        guard dist.isFinite, rotAngle.isFinite, eefStepMeters.isFinite,
+              dist / max(0.005, eefStepMeters) <= 10_000 else { return ([joints], [startPose.position], 0) }
         let posSteps = Int(ceil(dist / max(0.005, eefStepMeters)))
         let rotSteps = Int(ceil(rotAngle / 0.12))
         let steps = max(1, max(posSteps, rotSteps))
@@ -549,7 +552,7 @@ public enum JacobianIKSolver {
                 useCCDFallbackOnFailure: false
             )
             let res = solve(joints: current, target: KinematicPose(position: p, orientation: q), options: stepOpts)
-            if res.positionError > max(0.03, options.positionTolerance * 10.0) {
+            if !res.converged {
                 break
             }
             current = res.joints

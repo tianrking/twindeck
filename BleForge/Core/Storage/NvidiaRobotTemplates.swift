@@ -22,7 +22,7 @@ public enum NvidiaRobotTemplates {
         let manifest = ProfileManifest(
             schemaVersion: 1,
             id: "eu.w0x7ce.nvidia.franka-panda",
-            name: "Franka Emika Panda / FR3 (7-DOF)",
+            name: "Franka Emika Panda (7-DOF)",
             version: "1.0.0",
             category: category,
             model3D: .arm7,
@@ -114,7 +114,7 @@ public enum NvidiaRobotTemplates {
         let manifest = ProfileManifest(
             schemaVersion: 1,
             id: "eu.w0x7ce.nvidia.ur10-arm",
-            name: "Universal Robots UR10 / UR5e (6-DOF)",
+            name: "Universal Robots UR10e",
             version: "1.0.0",
             category: category,
             model3D: .arm6,
@@ -154,7 +154,7 @@ public enum NvidiaRobotTemplates {
                         WidgetSpec(
                             id: "jg_ur6",
                             type: .jointGroup,
-                            title: "UR10 / UR5e 六关节 (±360°)",
+                            title: "UR10e 六关节 (±360°)",
                             span: 2,
                             action: "set_joint",
                             target: "tx",

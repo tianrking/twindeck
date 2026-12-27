@@ -241,7 +241,9 @@ public enum TrajectoryPlanner {
         }
 
         let totalDuration = cursorTime
-        guard totalDuration > 1e-6 else { return nil }
+        guard totalDuration.isFinite, totalDuration > 1e-6, hz.isFinite,
+              totalDuration * hz <= 36_000,
+              totalDuration * hz * Double(resolvedJointIDs.count) <= 600_000 else { return nil }
 
         let sampleCount = max(2, Int(ceil(totalDuration / dt)) + 1)
         var samples: [TrajectorySample] = []
@@ -354,7 +356,7 @@ public final class TrajectoryPlaybackController: ObservableObject {
 
     private var timer: Timer?
     private var activeTrajectory: PlannedTrajectory?
-    private var startWallTime: Date?
+    private var startWallTime: TimeInterval?
     private var baseOffsetTime: Double = 0
     private var onSampleCallback: ((TrajectorySample, Bool) -> Void)?
     private var onCompleteCallback: (() -> Void)?
@@ -379,15 +381,18 @@ public final class TrajectoryPlaybackController: ObservableObject {
             currentTime = 0
         }
         baseOffsetTime = currentTime
-        startWallTime = Date()
+        startWallTime = ProcessInfo.processInfo.systemUptime
         isPlaying = true
 
         let interval = 1.0 / max(10.0, min(60.0, trajectory.sampleRateHz))
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tick()
+        let clock = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.tick()
             }
         }
+        timer = clock
+        RunLoop.main.add(clock, forMode: .common)
     }
 
     public func pause() {
@@ -408,7 +413,7 @@ public final class TrajectoryPlaybackController: ObservableObject {
         let clamped = max(0, min(1, progress))
         currentTime = clamped * trajectory.totalDuration
         baseOffsetTime = currentTime
-        startWallTime = Date()
+        startWallTime = ProcessInfo.processInfo.systemUptime
         let sample = trajectory.sample(at: currentTime)
         activeSegmentIndex = sample.segmentIndex
         onSample(sample, !isPlaying)
@@ -419,20 +424,21 @@ public final class TrajectoryPlaybackController: ObservableObject {
             pause()
             return
         }
-        var elapsed = baseOffsetTime + Date().timeIntervalSince(start)
+        var elapsed = baseOffsetTime + (ProcessInfo.processInfo.systemUptime - start)
         if elapsed >= traj.totalDuration {
             if loopEnabled {
                 elapsed = elapsed.truncatingRemainder(dividingBy: max(1e-6, traj.totalDuration))
-                baseOffsetTime = 0
-                startWallTime = Date()
+                baseOffsetTime = elapsed
+                startWallTime = ProcessInfo.processInfo.systemUptime
             } else {
                 currentTime = traj.totalDuration
                 let finalSample = traj.sample(at: traj.totalDuration)
                 activeSegmentIndex = finalSample.segmentIndex
                 onSampleCallback?(finalSample, true)
+                let completion = onCompleteCallback
                 stopTimerOnly()
                 isPlaying = false
-                onCompleteCallback?()
+                completion?()
                 return
             }
         }
@@ -445,5 +451,8 @@ public final class TrajectoryPlaybackController: ObservableObject {
     private func stopTimerOnly() {
         timer?.invalidate()
         timer = nil
+        activeTrajectory = nil
+        onSampleCallback = nil
+        onCompleteCallback = nil
     }
 }

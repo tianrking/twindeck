@@ -368,6 +368,34 @@ public enum AnalyticalArmIK {
         )
     }
 
+    /// SceneKit uses an upright CAD zero pose and Y-up. Convert both the target
+    /// and reference angles into the UR DH frame, then return continuous CAD angles.
+    public static func solveWorkbenchUR10e(target: KinematicPose, chain: [KinematicJoint]) -> [AnalyticalIKSolution] {
+        guard chain.count == 6 else { return [] }
+        let toROS = simd_quatf(angle: .pi / 2, axis: SIMD3(1, 0, 0))
+        let pose = KinematicPose(position: toROS.act(target.position), orientation: toROS * target.orientation)
+        let offset: [Double] = [180, -90, 0, -90, 0, 0]
+        let current = chain.map { Double($0.angleDeg) }
+        let seed = zip(current, offset).map(+)
+        return solveUR10e(targetPose: pose, currentAnglesDeg: seed).compactMap { sol in
+            var values: [Double] = []
+            for i in chain.indices {
+                let raw = sol.anglesDeg[i] - offset[i]
+                let lower = Double(chain[i].minDeg)
+                let upper = Double(chain[i].maxDeg)
+                let nearest = ((current[i] - raw) / 360).rounded()
+                let turn = max(ceil((lower - raw - 0.0001) / 360), min(floor((upper - raw + 0.0001) / 360), nearest))
+                let value = raw + turn * 360
+                guard value >= lower - 0.0001, value <= upper + 0.0001,
+                      !chain[i].isLocked || abs(value - current[i]) < 0.001 else { return nil }
+                values.append(chain[i].isLocked ? current[i] : min(upper, max(lower, value)))
+            }
+            let distance = sqrt(zip(values, current).reduce(0.0) { $0 + pow($1.0 - $1.1, 2) })
+            return AnalyticalIKSolution(id: sol.id, anglesDeg: values, branch: sol.branch,
+                                        distanceFromCurrent: distance, withinLimits: true)
+        }.sorted { $0.distanceFromCurrent < $1.distanceFromCurrent }
+    }
+
     // MARK: - 2. Generic Spherical-Wrist 6-DOF Closed-Form IK (Pieper's 8 Branches)
 
     public static func forwardKinematicsSphericalWrist(

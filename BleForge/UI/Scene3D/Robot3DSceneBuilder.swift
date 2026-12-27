@@ -58,7 +58,8 @@ public final class Robot3DSceneRig {
         modelType: Model3DType,
         customRig: CustomRigSpec? = nil,
         assets: [String: Data] = [:],
-        rigSignature: String = ""
+        rigSignature: String = "",
+        initialAngles: [String: Double] = [:]
     ) {
         self.modelType = modelType
         self.rigSignature = rigSignature
@@ -75,6 +76,7 @@ public final class Robot3DSceneRig {
         } else {
             buildModel(for: modelType)
         }
+        for (id, value) in initialAngles { setJointAngleImmediate(id: id, degrees: value) }
         groundAndAutoFrameModel()
     }
 
@@ -217,16 +219,21 @@ public final class Robot3DSceneRig {
             let cx = (minV.x + maxV.x) * 0.5
             let cz = (minV.z + maxV.z) * 0.5
             baseRootPosition = SCNVector3(-cx, -minV.y + hoverOffset, -cz)
+            if activeRigSpec == nil && (modelType == .arm6 || modelType == .arm7) {
+                baseRootPosition = SCNVector3Zero
+            }
             rootBodyNode.position = baseRootPosition
 
-            let centerY = span.y * 0.5 + hoverOffset
             let radius = max(0.18, min(18.0, simd_length(span) * 0.52))
             let fovRad: Float = 40.0 * .pi / 180.0
-            let dist = max(0.35, min(35.0, (radius / sin(fovRad * 0.5)) * 1.18))
+            let padding: Float = modelType == .arm6 || modelType == .arm7 ? 1.03 : 1.18
+            let dist = max(0.35, min(35.0, (radius / sin(fovRad * 0.5)) * padding))
 
             // Choose an iconic 3/4 view angle suited for each morphology
             let dir: SIMD3<Float>
             switch modelType {
+            case .arm6:
+                dir = simd_normalize(SIMD3<Float>(0.38, 0.36, 0.86))
             case .hand:
                 dir = simd_normalize(SIMD3<Float>(0.35, 0.22, 0.92))
             case .humanoid:
@@ -237,7 +244,7 @@ public final class Robot3DSceneRig {
                 dir = simd_normalize(SIMD3<Float>(0.62, 0.42, 0.66))
             }
 
-            let target = SIMD3<Float>(0, centerY, 0)
+            let target = SIMD3<Float>(cx + baseRootPosition.x, (minV.y + maxV.y) / 2 + baseRootPosition.y, cz + baseRootPosition.z)
             let camPos = target + dir * dist
             defaultCameraTarget = SCNVector3(target.x, target.y, target.z)
             defaultCameraPos = SCNVector3(camPos.x, camPos.y, camPos.z)
@@ -647,6 +654,7 @@ public final class Robot3DSceneRig {
         handMount.position = SCNVector3(0, 0, 0.107)
         handMount.eulerAngles = SCNVector3(0, 0, -Float.pi / 4)
         parent.addChildNode(handMount)
+        dynamicIKTipNode = handMount
         _ = attachSTL("panda_hand", to: handMount, material: frankaCarbonBlack)
 
         let fL = SCNNode()
@@ -684,17 +692,22 @@ public final class Robot3DSceneRig {
         registerJoint(id: "j3", node: j3, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.072)
         _ = attachSTL("ur10_forearm", to: j3, material: urAnodizedSilver, jointTag: "j3")
 
-        let j4 = SCNNode(); j4.position = SCNVector3(0, 0, 0.5715); j3.addChildNode(j4)
+        let j4 = SCNNode(); j4.position = SCNVector3(0, 0, 0.57155); j3.addChildNode(j4)
         registerJoint(id: "j4", node: j4, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.060)
         _ = attachSTL("ur10_wrist1", to: j4, material: urSignatureBlue, jointTag: "j4")
 
-        let j5 = SCNNode(); j5.position = SCNVector3(0, 0.135, 0); j4.addChildNode(j5)
+        let j5 = SCNNode(); j5.position = SCNVector3(0, 0.13515, 0); j4.addChildNode(j5)
         registerJoint(id: "j5", node: j5, axis: SIMD3<Float>(0, 0, 1), ringRadius: 0.056)
         _ = attachSTL("ur10_wrist2", to: j5, material: urAnodizedSilver, jointTag: "j5")
 
-        let j6 = SCNNode(); j6.position = SCNVector3(0, 0, 0.120); j5.addChildNode(j6)
+        let j6 = SCNNode(); j6.position = SCNVector3(0, 0, 0.11985); j5.addChildNode(j6)
         registerJoint(id: "j6", node: j6, axis: SIMD3<Float>(0, 1, 0), ringRadius: 0.048)
         _ = attachSTL("ur10_wrist3", to: j6, material: urSignatureBlue, jointTag: "j6")
+        let flange = SCNNode()
+        flange.position = SCNVector3(0, 0.11655, 0)
+        flange.eulerAngles.x = -.pi / 2
+        j6.addChildNode(flange)
+        dynamicIKTipNode = flange
     }
 
     // MARK: - 3. Official Unitree G1 Full-Body Humanoid (21 Real STLs, Zero Cylinders!)
@@ -998,14 +1011,14 @@ public final class Robot3DSceneRig {
     }
 
     public func setJointAngleImmediate(id: String, degrees: Double) {
-        guard let node = jointNodes[id] else { return }
+        guard Float(degrees).isFinite, let node = jointNodes[id] else { return }
         let kind = jointTypes[id] ?? .revolute
         let axis = jointAxes[id] ?? SIMD3<Float>(0, 0, 1)
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.0
         if kind == .prismatic {
             let basePos = jointBasePositions[id] ?? node.simdPosition
-            node.simdPosition = basePos + axis * Float(degrees)
+            node.simdPosition = basePos + (jointBaseOrientations[id] ?? node.simdOrientation).act(axis) * Float(degrees)
         } else {
             let rad = Float(degrees * .pi / 180.0)
             let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
@@ -1035,7 +1048,7 @@ public final class Robot3DSceneRig {
             return KinematicPose(position: distal.simdWorldPosition, orientation: distal.simdWorldOrientation)
         }
         let chain = IKSolver.defaultArmChain(isSevenDOF: isSevenDOF, specs: specs, currentValues: currentValues, lockedIDs: lockedIDs)
-        return JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0))
+        return JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: IKSolver.armBase(isSevenDOF))
     }
 
     /// Updates the RViz-style 3D Interactive Marker Gizmo pose, frame, and visibility.
@@ -1058,7 +1071,9 @@ public final class Robot3DSceneRig {
         positionOnly: Bool = false
     ) -> (angles: [String: Double], result: GeneralJacobianIKResult)? {
         var opts = JacobianIKOptions(positionOnly: positionOnly)
-        opts.basePosition = SIMD3<Float>(rootBodyNode.position.x, rootBodyNode.position.y, rootBodyNode.position.z)
+        opts.basePosition = rootBodyNode.simdWorldPosition
+        let align = (rig.upAxis ?? "z").lowercased() == "y" ? Float.zero : -Float.pi / 2
+        opts.baseOrientation = rootBodyNode.simdWorldOrientation * simd_quatf(angle: align, axis: SIMD3(1, 0, 0))
         guard let solved = JacobianIKSolver.solveCustomRig(
             rig: rig,
             target: target,
@@ -1102,7 +1117,7 @@ public final class Robot3DSceneRig {
                 }
             }
             for child in root.childNodes {
-                if stopAtChildJoint, let cName = child.name, cName.hasPrefix("joint:") {
+                if stopAtChildJoint, let cName = child.name, cName.hasPrefix("joint:"), child.geometry == nil {
                     continue
                 }
                 if jointIndicators.values.contains(where: { $0 === child }) { continue }
@@ -1319,11 +1334,12 @@ public final class Robot3DSceneRig {
 
         for (id, node) in jointNodes {
             let val = jointAngles[id] ?? telemetry[id]?.doubleValue ?? 0
+            guard Float(val).isFinite else { continue }
             let kind = jointTypes[id] ?? .revolute
             let axis = jointAxes[id] ?? SIMD3<Float>(0, 0, 1)
             if kind == .prismatic {
                 let basePos = jointBasePositions[id] ?? node.simdPosition
-                node.simdPosition = basePos + axis * Float(val)
+                node.simdPosition = basePos + (jointBaseOrientations[id] ?? node.simdOrientation).act(axis) * Float(val)
             } else {
                 let rad = Float(val * .pi / 180.0)
                 let base = jointBaseOrientations[id] ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))

@@ -86,6 +86,7 @@ public struct Interactive3DViewportView: View {
     @State private var nullSpaceGain: Double = 0.18
     @State private var collisionReport: CollisionReport = .clear
     @State private var collisionCheckEnabled: Bool = true
+    @State private var cachedTrajectory: PlannedTrajectory?
     @State private var waypoints: [JointWaypoint] = []
     @State private var trajectoryProfile: TrajectoryProfile = .quinticPolynomial
     @State private var showTrajectoryPanel: Bool = false
@@ -94,6 +95,7 @@ public struct Interactive3DViewportView: View {
     @State private var missingMeshes: [String] = []
     @State private var loadedMeshesCount: Int = 0
     @State private var trajectoryTrailPoints: [SIMD3<Float>] = []
+    @State private var planning = false
     @State private var rrtStatusMessage: String?
 
     // Morphology-specific kinematic control states
@@ -142,7 +144,7 @@ public struct Interactive3DViewportView: View {
         ForgeCard {
             VStack(alignment: .leading, spacing: 10) {
                 headerRow
-                viewportCanvas(height: 250)
+                viewportCanvas(height: 270)
 
                 // Clicking any joint in 3D immediately reveals its precision teach-pendant control card
                 if let spec = selectedSpec {
@@ -168,6 +170,14 @@ public struct Interactive3DViewportView: View {
             seedInitialAngles()
             evaluateCollisions()
         }
+        .onChange(of: waypoints) { _, _ in rebuildTrajectory() }
+        .onChange(of: trajectoryProfile) { _, _ in rebuildTrajectory() }
+        .onChange(of: lockedJointIDs) { _, _ in
+            playbackController.stop()
+            lastAnalyticalSolutions = []
+            trajectoryTrailPoints = []
+        }
+        .onChange(of: coordinator.liveJointAngles) { _, _ in evaluateCollisions() }
         .onDisappear {
             playbackController.stop()
         }
@@ -235,7 +245,23 @@ public struct Interactive3DViewportView: View {
     private var headerRow: some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
-                Label(modelType.displayName, systemImage: modelType.symbolName)
+                Label(customRig?.name ?? modelType.displayName, systemImage: modelType.symbolName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                if !jointSpecs.isEmpty {
+                    Text("\(jointSpecs.count) DOF")
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                if loadedMeshesCount > 0 && missingMeshes.isEmpty {
+                    Label("\(loadedMeshesCount)", systemImage: "cube.transparent")
+                        .font(.caption.bold())
+                        .foregroundStyle(ForgeTheme.success)
+                }
+            }
+            HStack(spacing: 6) {
+                Text(L10n.bi("视图", "View"))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
@@ -632,26 +658,56 @@ public struct Interactive3DViewportView: View {
     }
 
     private var availableIKSolvers: [IKSolverKind] {
+        if customRig?.joints.contains(where: { $0.type == .prismatic }) == true { return [.jacobianDLS] }
         if modelType == .arm6 && customRig == nil {
             return [.jacobianDLS, .analytical, .ccd]
         }
         return [.jacobianDLS, .ccd]
     }
 
+    private func toolPosition(_ angles: [String: Double]) -> SIMD3<Float>? {
+        if let rig = customRig {
+            guard let built = JacobianIKSolver.buildGeneralChain(from: rig, currentValues: angles, specs: jointSpecs, lockedIDs: lockedJointIDs) else { return nil }
+            return JacobianIKSolver.forwardKinematicsGeneral(
+                chain: built.chain, tipLocalPosition: built.tipLocalPosition,
+                tipLocalOrientation: built.tipLocalOrientation, baseOrientation: built.rootOrientation
+            ).endEffectorPose.position
+        }
+        let seven = modelType == .arm7
+        let chain = IKSolver.defaultArmChain(isSevenDOF: seven, specs: jointSpecs, currentValues: angles, lockedIDs: lockedJointIDs)
+        return IKSolver.forwardKinematics(joints: chain, basePosition: IKSolver.armBase(seven)).endEffectorPosition
+    }
+
+    private func axisReadout(_ axis: String, _ value: Float, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(axis).foregroundStyle(color).bold()
+            Text(String(format: "%.1f", value * 1000)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+    }
+
     private var armCartesianIKBar: some View {
         let isSeven = (modelType == .arm7)
-        let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: mergedJointAngles(), lockedIDs: lockedJointIDs)
-        let eePose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0))
-        let ee = eePose.position
+        let ee = toolPosition(mergedJointAngles()) ?? .zero
+        let zUp = (customRig?.upAxis ?? "z").lowercased() != "y"
+        let xyz = zUp ? SIMD3(ee.x, -ee.z, ee.y) : ee
 
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Label(L10n.bi("6-DOF 逆运动学工作台", "6-DOF IK Workbench"), systemImage: "move.3d")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(ForgeTheme.accent)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label(L10n.bi("末端位置", "Tool position"), systemImage: "move.3d")
+                    .font(.caption.weight(.semibold))
                 Spacer()
-                Text(String(format: "X:%.0f Y:%.0f Z:%.0f mm", ee.x * 1000, ee.z * 1000, ee.y * 1000))
-                    .font(.caption2.monospacedDigit().weight(.semibold))
+                Text(L10n.bi("基座坐标系 · mm", "Base frame · mm"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                axisReadout("X", xyz.x, .red)
+                axisReadout("Y", xyz.y, .green)
+                axisReadout("Z", xyz.z, .blue)
             }
 
             HStack(spacing: 6) {
@@ -711,10 +767,10 @@ public struct Interactive3DViewportView: View {
             HStack(spacing: 6) {
                 jogBtn("-X", SIMD3<Float>(-0.04, 0, 0))
                 jogBtn("+X", SIMD3<Float>(0.04, 0, 0))
-                jogBtn("-Y", SIMD3<Float>(0, 0, -0.04))
-                jogBtn("+Y", SIMD3<Float>(0, 0, 0.04))
-                jogBtn("-Z", SIMD3<Float>(0, -0.04, 0))
-                jogBtn("+Z", SIMD3<Float>(0, 0.04, 0))
+                jogBtn("-Y", -(zUp ? SIMD3<Float>(0, 0, -0.04) : SIMD3<Float>(0, 0.04, 0)))
+                jogBtn("+Y", (zUp ? SIMD3<Float>(0, 0, -0.04) : SIMD3<Float>(0, 0.04, 0)))
+                jogBtn("-Z", -(zUp ? SIMD3<Float>(0, 0.04, 0) : SIMD3<Float>(0, 0, 0.04)))
+                jogBtn("+Z", (zUp ? SIMD3<Float>(0, 0.04, 0) : SIMD3<Float>(0, 0, 0.04)))
             }
 
             HStack(spacing: 6) {
@@ -727,7 +783,7 @@ public struct Interactive3DViewportView: View {
                         collisionCheckEnabled
                             ? (collisionReport.hasCollision
                                 ? (collisionReport.pairs.first.map { "\($0.linkA) ↔ \($0.linkB == CollisionReport.floorLinkID ? L10n.bi("地面", "Floor") : $0.linkB)" } ?? L10n.bi("碰撞", "Collision"))
-                                : L10n.bi("碰撞检测: 安全", "Collision: Clear"))
+                                : L10n.bi("近似检测未见碰撞", "No overlap detected"))
                             : L10n.bi("碰撞检测: 关", "Collision: Off"),
                         systemImage: collisionCheckEnabled
                             ? (collisionReport.hasCollision ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
@@ -783,7 +839,7 @@ public struct Interactive3DViewportView: View {
             }
 
             let isSeven = (modelType == .arm7)
-            let basePos = SIMD3<Float>(0, 0.14, 0)
+            let basePos = IKSolver.armBase(isSeven)
             let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: mergedJointAngles(), lockedIDs: lockedJointIDs)
             let fkBefore = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos)
             let target = KinematicPose(position: fkBefore.position + delta, orientation: fkBefore.orientation)
@@ -799,14 +855,7 @@ public struct Interactive3DViewportView: View {
                     }
                 }
             case .analytical:
-                let currentDeg = (0..<6).map { Double(chain.indices.contains($0) ? chain[$0].angleDeg : 0) }
-                let limits = (0..<6).map { (min: Double(chain[$0].minDeg), max: Double(chain[$0].maxDeg)) }
-                let tCur = AnalyticalArmIK.forwardKinematicsUR10e(anglesDeg: currentDeg)
-                var tGoal = tCur
-                tGoal[3][0] += Double(delta.x)
-                tGoal[3][1] += Double(delta.z)
-                tGoal[3][2] += Double(delta.y)
-                let sols = AnalyticalArmIK.solveUR10e(targetTransform: tGoal, currentAnglesDeg: currentDeg, limitsDeg: limits)
+                let sols = AnalyticalArmIK.solveWorkbenchUR10e(target: target, chain: chain)
                 lastAnalyticalSolutions = sols
                 if let best = AnalyticalArmIK.selectClosestSolution(from: sols) {
                     selectedBranchIndex = sols.firstIndex(of: best) ?? 0
@@ -1037,29 +1086,19 @@ public struct Interactive3DViewportView: View {
                 },
                 onIKSolved: { updatedJoints, manip, isFinal in
                     lastManipulability = manip
-                    for j in updatedJoints where !j.isLocked {
-                        if let spec = jointSpecs.first(where: { $0.id == j.id }) {
-                            applyJointUpdate(spec: spec, newDisplayAngle: Double(j.angleDeg), forceSend: isFinal)
-                        }
-                    }
+                    var pose = [String: Double]()
+                    for j in updatedJoints where !j.isLocked { pose[j.id] = Double(j.angleDeg) }
+                    applyPose(pose, forceSend: isFinal)
                 },
                 onAnalyticalSolved: { solutions, bestIndex, isFinal in
                     lastAnalyticalSolutions = solutions
                     selectedBranchIndex = bestIndex
                     guard solutions.indices.contains(bestIndex) else { return }
-                    for (jID, deg) in solutions[bestIndex].jointMap where !lockedJointIDs.contains(jID) {
-                        if let spec = jointSpecs.first(where: { $0.id == jID }) {
-                            applyJointUpdate(spec: spec, newDisplayAngle: deg, forceSend: isFinal)
-                        }
-                    }
+                    applyPose(solutions[bestIndex].jointMap, forceSend: isFinal)
                 },
                 onDynamicIKSolved: { solvedMap, manip, isFinal in
                     lastManipulability = manip
-                    for (jID, deg) in solvedMap where !lockedJointIDs.contains(jID) {
-                        if let spec = jointSpecs.first(where: { $0.id == jID }) {
-                            applyJointUpdate(spec: spec, newDisplayAngle: deg, forceSend: isFinal)
-                        }
-                    }
+                    applyPose(solvedMap, forceSend: isFinal)
                 },
                 onVehicleDragged: { pitchDeg, rollDeg, yawDeg, speed in
                     coordinator.setVehicleAttitudeLive(
@@ -1079,10 +1118,11 @@ public struct Interactive3DViewportView: View {
             )
 
             Text(hudHintText)
-                .font(.caption2.monospaced())
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(.ultraThinMaterial)
+                .background(.black.opacity(0.66))
                 .clipShape(Capsule())
                 .padding(8)
         }
@@ -1100,7 +1140,7 @@ public struct Interactive3DViewportView: View {
                 let val = mergedJointAngles()[sel] ?? 0
                 return locked
                     ? L10n.bi("🔒 \(sel.uppercased()) 已锁定", "🔒 \(sel.uppercased()) Locked")
-                    : L10n.bi("拖动调节 \(sel.uppercased()): \(String(format: "%.1f°", val))", "Drag \(sel.uppercased()): \(String(format: "%.1f°", val))")
+                    : L10n.bi("拖动调节 \(sel.uppercased()): \(String(format: selectedSpec?.unit == "m" ? "%.3f m" : "%.1f°", val))", "Drag \(sel.uppercased()): \(String(format: selectedSpec?.unit == "m" ? "%.3f m" : "%.1f°", val))")
             }
             return L10n.bi("点选 3D 关节开始直接拖拽", "Tap a 3D joint to drag")
         case .dragIK:
@@ -1156,7 +1196,7 @@ public struct Interactive3DViewportView: View {
                                 }
                                 ForgeHaptics.light()
                             } label: {
-                                Text("\(spec.id.uppercased()) \(String(format: "%.0f°", deg))")
+                                Text("\(spec.id.uppercased()) \(String(format: spec.unit == "m" ? "%.3f m" : "%.0f°", deg))")
                                     .font(.caption2.monospacedDigit().weight(.semibold))
                             }
                             .buttonStyle(.plain)
@@ -1194,12 +1234,7 @@ public struct Interactive3DViewportView: View {
     // MARK: - Mini-MoveIt Waypoint Trajectory Planner & Playback Panel
 
     private var waypointTrajectoryPanel: some View {
-        let planned = TrajectoryPlanner.plan(
-            waypoints: waypoints,
-            profile: trajectoryProfile,
-            sampleRateHz: 30.0,
-            jointIDs: jointSpecs.map(\.id)
-        )
+        let planned = cachedTrajectory
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -1265,7 +1300,7 @@ public struct Interactive3DViewportView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
 
-                    if let planned, coordinator.wifiConnectionState.isConnected && coordinator.wifiConfig.kind == .rosBridgeWS {
+                    if let planned, lockedJointIDs.isEmpty, coordinator.wifiConnectionState.isConnected && coordinator.wifiConfig.kind == .rosBridgeWS {
                         Button {
                             coordinator.publishTrajectoryOverWiFi(planned)
                             ForgeHaptics.medium()
@@ -1318,7 +1353,7 @@ public struct Interactive3DViewportView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .disabled(customRig != nil)
+                        .disabled(planning || playbackController.isPlaying)
 
                         Button {
                             updateTrajectoryTrailPreview(from: planned)
@@ -1403,12 +1438,21 @@ public struct Interactive3DViewportView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private func rebuildTrajectory() {
+        playbackController.stop()
+        cachedTrajectory = TrajectoryPlanner.plan(waypoints: waypoints, profile: trajectoryProfile,
+                                                  sampleRateHz: 60, jointIDs: jointSpecs.map(\.id))
+        if let planned = cachedTrajectory, !trajectoryTrailPoints.isEmpty {
+            updateTrajectoryTrailPreview(from: planned)
+        } else {
+            trajectoryTrailPoints = []
+        }
+    }
+
     private func recordCurrentWaypoint() {
         let angles = mergedJointAngles()
         var eePos: [Double]? = nil
-        if supportsArmIK && customRig == nil {
-            let chain = IKSolver.defaultArmChain(isSevenDOF: modelType == .arm7, specs: jointSpecs, currentValues: angles, lockedIDs: lockedJointIDs)
-            let p = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0)).position
+        if supportsArmIK, let p = toolPosition(angles) {
             eePos = [Double(p.x), Double(p.y), Double(p.z)]
         }
         let wp = JointWaypoint(
@@ -1424,11 +1468,8 @@ public struct Interactive3DViewportView: View {
 
     private func jumpToWaypoint(_ wp: JointWaypoint) {
         ForgeHaptics.light()
-        for spec in jointSpecs where !lockedJointIDs.contains(spec.id) {
-            if let v = wp.jointAnglesDeg[spec.id] {
-                applyJointUpdate(spec: spec, newDisplayAngle: v, forceSend: true)
-            }
-        }
+        playbackController.stop()
+        applyPose(wp.jointAnglesDeg, forceSend: true)
     }
 
     private func toggleTrajectoryPlayback(_ planned: PlannedTrajectory) {
@@ -1443,34 +1484,59 @@ public struct Interactive3DViewportView: View {
     }
 
     private func applyTrajectorySample(_ sample: TrajectorySample, forceSend: Bool) {
+        applyPose(sample.positions, forceSend: forceSend)
+    }
+
+    private func applyPose(_ values: [String: Double], forceSend: Bool) {
+        guard coordinator.activePackage.rigSignature == rigSignature else { return }
+        var frame: [(String, String?, Double, Double)] = []
         for spec in jointSpecs where !lockedJointIDs.contains(spec.id) {
-            if let v = sample.positions[spec.id] {
-                applyJointUpdate(spec: spec, newDisplayAngle: v, forceSend: forceSend)
-            }
+            guard let value = values[spec.id], value.isFinite else { continue }
+            let tuning = tuningFor(spec)
+            let q = max(tuning.minLimit, min(tuning.maxLimit, value))
+            frame.append((spec.id, spec.bindKey, q, tuning.toHardwareAngle(displayAngle: q)))
         }
+        coordinator.setJointFrame(frame, action: jointAction, target: jointTarget, forceSend: forceSend)
     }
 
     private func runRRTConnectPlanning() {
-        guard waypoints.count >= 2, customRig == nil else { return }
-        let isSeven = (modelType == .arm7)
-        let startWP = waypoints.first!
-        let goalWP = waypoints.last!
-        let startChain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: startWP.jointAnglesDeg, lockedIDs: lockedJointIDs)
-        let res = RRTConnectPlanner.planArmChain(
-            joints: startChain,
-            goalAnglesDeg: goalWP.jointAnglesDeg,
-            lockedIDs: lockedJointIDs,
-            basePosition: SIMD3<Float>(0, 0.14, 0),
-            floorY: 0.0,
-            options: RRTConnectOptions(maxIterations: 500, stepSizeDeg: 18.0, smoothingIterations: 35)
-        )
+        guard !planning, waypoints.count >= 2, let first = waypoints.first, let last = waypoints.last else { return }
+        let request = waypoints
+        let generation = coordinator.sceneGeneration
+        let locks = lockedJointIDs
+        var start = first.jointAnglesDeg
+        for id in locks { start[id] = mergedJointAngles()[id] }
+        let rig = customRig
+        let seven = modelType == .arm7
+        let specs = jointSpecs
+        let ids = rig == nil ? (1...(seven ? 7 : 6)).map { "j\($0)" } : specs.map(\.id)
+        planning = true
+        rrtStatusMessage = L10n.bi("正在检查路径…", "Checking path…")
+        Task { @MainActor in
+            defer { planning = false }
+            let result = await Task.detached(priority: .userInitiated) { [start] in
+                let options = RRTConnectOptions(maxIterations: 500, stepSizeDeg: 18, edgeCheckStepDeg: 3, smoothingIterations: 35)
+                if let rig {
+                    return RRTConnectPlanner.planRig(rig, specs: specs, start: start, goal: last.jointAnglesDeg,
+                                                     lockedIDs: locks, options: options)
+                }
+                let joints = IKSolver.defaultArmChain(isSevenDOF: seven, specs: specs, currentValues: start, lockedIDs: locks)
+                return RRTConnectPlanner.planArmChain(joints: joints, goalAnglesDeg: last.jointAnglesDeg,
+                    lockedIDs: locks, basePosition: IKSolver.armBase(seven), options: options)
+            }.value
+            guard generation == coordinator.sceneGeneration, request == waypoints, locks == lockedJointIDs,
+                  !playbackController.isPlaying else { rrtStatusMessage = nil; return }
+            finishPlanning(result, ids: ids)
+        }
+    }
+
+    private func finishPlanning(_ res: RRTConnectResult, ids: [String]) {
         if res.success {
-            let ids = startChain.map(\.id)
             let newWPs = res.toWaypoints(jointIDs: ids, segmentDurationSeconds: 0.8)
             waypoints = newWPs
             rrtStatusMessage = L10n.bi(
-                "RRT-Connect 规划成功：\(newWPs.count) 个无碰撞路点（\(res.iterations) 次迭代）",
-                "RRT-Connect succeeded: \(newWPs.count) collision-free WPs (\(res.iterations) iters)"
+                "RRT-Connect：\(newWPs.count) 个路点通过近似碰撞检查（\(res.iterations) 次迭代）",
+                "RRT-Connect: \(newWPs.count) WPs passed approximate checks (\(res.iterations) iters)"
             )
             if let planned = TrajectoryPlanner.plan(waypoints: newWPs, profile: trajectoryProfile, sampleRateHz: 30, jointIDs: ids) {
                 updateTrajectoryTrailPreview(from: planned)
@@ -1483,24 +1549,14 @@ public struct Interactive3DViewportView: View {
     }
 
     private func updateTrajectoryTrailPreview(from planned: PlannedTrajectory) {
-        guard supportsArmIK && customRig == nil else {
-            trajectoryTrailPoints = []
-            return
+        let step = max(1, planned.samples.count / 60)
+        var points = stride(from: 0, to: planned.samples.count, by: step).compactMap {
+            toolPosition(planned.samples[$0].positions)
         }
-        let isSeven = (modelType == .arm7)
-        let basePos = SIMD3<Float>(0, 0.14, 0)
-        var pts: [SIMD3<Float>] = []
-        let strideStep = max(1, planned.samples.count / 40)
-        for idx in stride(from: 0, to: planned.samples.count, by: strideStep) {
-            let s = planned.samples[idx]
-            let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: s.positions, lockedIDs: lockedJointIDs)
-            pts.append(JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos).position)
+        if let last = planned.samples.last, let point = toolPosition(last.positions), point != points.last {
+            points.append(point)
         }
-        if let last = planned.samples.last {
-            let chain = IKSolver.defaultArmChain(isSevenDOF: isSeven, specs: jointSpecs, currentValues: last.positions, lockedIDs: lockedJointIDs)
-            pts.append(JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: basePos).position)
-        }
-        trajectoryTrailPoints = pts
+        trajectoryTrailPoints = points
     }
 
     // MARK: - Helpers
@@ -1538,13 +1594,14 @@ public struct Interactive3DViewportView: View {
             collisionReport = CollisionChecker.checkCustomRig(rig, jointValues: angles, floorY: 0.0)
         } else if modelType == .arm6 || modelType == .arm7 {
             let chain = IKSolver.defaultArmChain(isSevenDOF: modelType == .arm7, specs: jointSpecs, currentValues: angles, lockedIDs: lockedJointIDs)
-            collisionReport = CollisionChecker.checkArmChain(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0), floorY: 0.0)
+            collisionReport = CollisionChecker.checkArmChain(joints: chain, basePosition: IKSolver.armBase(modelType == .arm7), floorY: 0.0)
         } else {
             collisionReport = .clear
         }
     }
 
     private func applyJointUpdate(spec: JointAxisSpec, newDisplayAngle: Double, forceSend: Bool) {
+        guard coordinator.activePackage.rigSignature == rigSignature else { return }
         let tuning = tuningFor(spec)
         let clamped = max(tuning.minLimit, min(tuning.maxLimit, newDisplayAngle))
         let hwAngle = tuning.toHardwareAngle(displayAngle: clamped)
@@ -1557,7 +1614,6 @@ public struct Interactive3DViewportView: View {
             target: jointTarget,
             forceSend: forceSend
         )
-        evaluateCollisions()
     }
 }
 
@@ -1600,7 +1656,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         view.autoenablesDefaultLighting = false
         view.backgroundColor = UIColor(red: 0.055, green: 0.078, blue: 0.125, alpha: 1.0)
 
-        let rig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature)
+        let rig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature, initialAngles: jointAngles)
         context.coordinator.rig = rig
         context.coordinator.scnView = view
         view.scene = rig.scene
@@ -1619,6 +1675,10 @@ private struct SceneKitRepresentable: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        uiView.isPlaying = false
+        uiView.allowsCameraControl = false
+        uiView.pointOfView = nil
+        coordinator.panRecognizer?.isEnabled = false
         coordinator.rig?.teardown()
         coordinator.rig = nil
         uiView.scene = nil
@@ -1630,9 +1690,9 @@ private struct SceneKitRepresentable: UIViewRepresentable {
 
         if coord.rig?.modelType != modelType || coord.rig?.rigSignature != rigSignature {
             coord.rig?.teardown()
-            let newRig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature)
+            let newRig = Robot3DSceneRig(modelType: modelType, customRig: customRig, assets: assets, rigSignature: rigSignature, initialAngles: jointAngles)
             coord.rig = newRig
-            coord.lastTrailCount = -1
+            coord.lastTrail = []
             uiView.scene = newRig.scene
             uiView.pointOfView = newRig.cameraNode
             onMeshDiagnostics(newRig.loadedMeshCount, newRig.missingMeshNames)
@@ -1650,10 +1710,9 @@ private struct SceneKitRepresentable: UIViewRepresentable {
 
         coord.rig?.setFloorGridVisible(showFloorGrid)
         coord.rig?.setTFOverlayVisible(showTFOverlay)
-        if coord.lastTrailCount != trajectoryTrailPoints.count || coord.lastTrailFirst != trajectoryTrailPoints.first {
-            coord.lastTrailCount = trajectoryTrailPoints.count
-            coord.lastTrailFirst = trajectoryTrailPoints.first
-            coord.rig?.setTrajectoryPath(trajectoryTrailPoints)
+        if coord.lastTrail != trajectoryTrailPoints, let rig = coord.rig {
+            coord.lastTrail = trajectoryTrailPoints
+            rig.setTrajectoryPath(trajectoryTrailPoints.map { rig.rootBodyNode.simdConvertPosition($0, to: nil) })
         }
         coord.rig?.applyTelemetryAndJoints(
             jointAngles: jointAngles,
@@ -1667,6 +1726,10 @@ private struct SceneKitRepresentable: UIViewRepresentable {
 
         // Show RViz-style 6-axis RGB Interactive Marker Gizmo when in End IK mode
         let showGizmo = (interactionMode == .dragIK)
+        if !showGizmo {
+            coord.rig?.updateGizmo(visible: false, pose: KinematicPose(), frame: gizmoFrame)
+            return
+        }
         if let rig = coord.rig {
             let eePose: KinematicPose
             if customRig != nil {
@@ -1683,7 +1746,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                     currentValues: jointAngles,
                     lockedIDs: lockedJointIDs
                 )
-                eePose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0))
+                eePose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: IKSolver.armBase(modelType == .arm7))
             }
             rig.updateGizmo(visible: showGizmo, pose: eePose, frame: gizmoFrame)
         }
@@ -1695,8 +1758,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
         weak var scnView: SCNView?
         var panRecognizer: UIPanGestureRecognizer?
         var lastResetToken: Int = 0
-        var lastTrailCount: Int = -1
-        var lastTrailFirst: SIMD3<Float>?
+        var lastTrail: [SIMD3<Float>] = []
         private var dragStartAngle: Double = 0
         private var dragStartIKPose = KinematicPose()
         private var activeGizmoHandle: GizmoHandle?
@@ -1744,7 +1806,8 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                 if gesture.state == .began {
                     dragStartAngle = parent.jointAngles[jID] ?? spec.defaultValue ?? 0
                 } else if gesture.state == .changed || isFinal {
-                    let delta = Double(translation.x - translation.y) * 0.55
+                    let gain = spec.unit == "m" ? (spec.max - spec.min) / 300 : 0.55
+                    let delta = Double(translation.x - translation.y) * gain
                     let clamped = max(spec.min, min(spec.max, dragStartAngle + delta))
                     rig?.setJointAngleImmediate(id: jID, degrees: clamped)
                     parent.onJointAngleChanged(jID, clamped, isFinal)
@@ -1800,7 +1863,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                         currentValues: parent.jointAngles,
                         lockedIDs: parent.lockedJointIDs
                     )
-                    dragStartIKPose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: SIMD3<Float>(0, 0.14, 0))
+                    dragStartIKPose = JacobianIKSolver.forwardKinematicsPose(joints: chain, basePosition: IKSolver.armBase(parent.modelType == .arm7))
                 }
 
                 // Hit-test the RViz Interactive Marker Gizmo handles
@@ -1907,7 +1970,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
                 }
             } else {
                 let isSeven = (parent.modelType == .arm7)
-                let basePos = SIMD3<Float>(0, 0.14, 0)
+                let basePos = IKSolver.armBase(isSeven)
                 let chain = IKSolver.defaultArmChain(
                     isSevenDOF: isSeven,
                     specs: parent.jointSpecs,
@@ -1932,9 +1995,7 @@ private struct SceneKitRepresentable: UIViewRepresentable {
 
                 case .analytical:
                     if !isSeven && chain.count == 6 {
-                        let currentDeg = (0..<6).map { Double(chain[$0].angleDeg) }
-                        let limits = (0..<6).map { (min: Double(chain[$0].minDeg), max: Double(chain[$0].maxDeg)) }
-                        let sols = AnalyticalArmIK.solveUR10e(targetPose: targetPose, currentAnglesDeg: currentDeg, limitsDeg: limits)
+                        let sols = AnalyticalArmIK.solveWorkbenchUR10e(target: targetPose, chain: chain)
                         if let best = AnalyticalArmIK.selectClosestSolution(from: sols),
                            let idx = sols.firstIndex(of: best) {
                             for (jID, deg) in best.jointMap where !parent.lockedJointIDs.contains(jID) {

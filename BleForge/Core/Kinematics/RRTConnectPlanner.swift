@@ -88,6 +88,11 @@ public enum RRTConnectPlanner {
             return RRTConnectResult(success: false, path: [], iterations: 0, treeSizeStart: 0, treeSizeGoal: 0, failureReason: "Dimension mismatch")
         }
 
+        guard options.maxIterations > 0, options.stepSizeDeg > 0, options.edgeCheckStepDeg > 0,
+              (0..<dim).allSatisfy({ start[$0].isFinite && goal[$0].isFinite &&
+                  lowerBounds[$0].isFinite && upperBounds[$0].isFinite && lowerBounds[$0] <= upperBounds[$0] }) else {
+            return RRTConnectResult(success: false, path: [], iterations: 0, treeSizeStart: 0, treeSizeGoal: 0, failureReason: "Invalid joint range or planner options")
+        }
         let clampedStart = clamp(start, lo: lowerBounds, hi: upperBounds)
         let clampedGoal = clamp(goal, lo: lowerBounds, hi: upperBounds)
 
@@ -186,6 +191,31 @@ public enum RRTConnectPlanner {
             treeSizeGoal: swapped ? treeA.count : treeB.count,
             failureReason: "Exceeded max iterations without finding collision-free path"
         )
+    }
+
+    /// Use a common planning scale (1 mm per degree-equivalent) for mixed
+    /// prismatic and rotary chains. Collision tests and results use native coordinates.
+    public static func planRig(
+        _ rig: CustomRigSpec, specs: [JointAxisSpec], start: [String: Double],
+        goal: [String: Double], lockedIDs: Set<String>, options: RRTConnectOptions = RRTConnectOptions()
+    ) -> RRTConnectResult {
+        let model = CollisionChecker.generatePrimitives(from: rig)
+        let scale = specs.map { $0.unit == "m" ? 1000.0 : 1.0 }
+        let q0 = specs.indices.map { (start[specs[$0].id] ?? specs[$0].defaultValue ?? 0) * scale[$0] }
+        let q1 = specs.indices.map { i in
+            lockedIDs.contains(specs[i].id) ? q0[i] : goal[specs[i].id].map { $0 * scale[i] } ?? q0[i]
+        }
+        let lo = specs.indices.map { lockedIDs.contains(specs[$0].id) ? q0[$0] : specs[$0].min * scale[$0] }
+        let hi = specs.indices.map { lockedIDs.contains(specs[$0].id) ? q0[$0] : specs[$0].max * scale[$0] }
+        let result = plan(start: q0, goal: q1, lowerBounds: lo, upperBounds: hi, isStateValid: { q in
+            var values = start
+            for i in specs.indices { values[specs[i].id] = q[i] / scale[i] }
+            return !CollisionChecker.checkCustomRig(rig, jointValues: values, collisionModel: model).hasCollision
+        }, options: options)
+        let path = result.path.map { zip($0, scale).map(/) }
+        return RRTConnectResult(success: result.success, path: path, iterations: result.iterations,
+                                treeSizeStart: result.treeSizeStart, treeSizeGoal: result.treeSizeGoal,
+                                failureReason: result.failureReason)
     }
 
     /// Convenience helper wiring `RRTConnectPlanner` directly to `CollisionChecker.checkArmChain`.
@@ -316,6 +346,7 @@ public enum RRTConnectPlanner {
         isStateValid: ([Double]) -> Bool
     ) -> Bool {
         let d = distance(a, b)
+        guard d.isFinite, d / stepDeg <= 100_000 else { return false }
         let steps = max(1, Int(ceil(d / stepDeg)))
         for k in 1...steps {
             let t = Double(k) / Double(steps)

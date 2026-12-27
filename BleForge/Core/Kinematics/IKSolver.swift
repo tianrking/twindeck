@@ -5,6 +5,8 @@ public struct KinematicJoint: Identifiable, Equatable, Sendable {
     public let id: String
     public let axis: SIMD3<Float>       // Local rotation axis (unit vector)
     public let linkOffset: SIMD3<Float> // Local translation to next joint / end effector
+    public let mount: simd_quatf
+    public let tool: simd_quatf
     public let minDeg: Float
     public let maxDeg: Float
     public var angleDeg: Float
@@ -17,8 +19,12 @@ public struct KinematicJoint: Identifiable, Equatable, Sendable {
         minDeg: Float,
         maxDeg: Float,
         angleDeg: Float = 0,
-        isLocked: Bool = false
+        isLocked: Bool = false,
+        mount: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+        tool: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
     ) {
+        self.mount = mount
+        self.tool = tool
         self.id = id
         self.axis = simd_normalize(axis)
         self.linkOffset = linkOffset
@@ -46,7 +52,7 @@ public enum IKSolver {
         for j in joints {
             positions.append(pos)
             let q = simd_quatf(angle: j.angleDeg * .pi / 180.0, axis: j.axis)
-            rot = simd_normalize(rot * q)
+            rot = simd_normalize(rot * j.mount * q)
             pos += rot.act(j.linkOffset)
         }
         return ForwardKinematicsResult(jointPositions: positions, endEffectorPosition: pos)
@@ -79,7 +85,7 @@ public enum IKSolver {
                 var parentRot = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
                 for k in 0..<idx {
                     let q = simd_quatf(angle: current[k].angleDeg * .pi / 180.0, axis: current[k].axis)
-                    parentRot = simd_normalize(parentRot * q)
+                    parentRot = simd_normalize(parentRot * current[k].mount * q)
                     jointOrigin += parentRot.act(current[k].linkOffset)
                 }
 
@@ -87,7 +93,7 @@ public enum IKSolver {
                 let toEnd = fkNow.endEffectorPosition - jointOrigin
                 let toTarget = targetWorld - jointOrigin
 
-                let worldAxis = simd_normalize(parentRot.act(current[idx].axis))
+                let worldAxis = simd_normalize((parentRot * current[idx].mount).act(current[idx].axis))
 
                 // Project both vectors onto the plane perpendicular to worldAxis
                 let projEnd = toEnd - simd_dot(toEnd, worldAxis) * worldAxis
@@ -111,7 +117,11 @@ public enum IKSolver {
         return current
     }
 
-    /// Standard 6/7-DOF manipulator kinematic chain matching our SceneKit arm proportions.
+    /// First revolute joint in the Y-up workbench, relative to the robot base.
+    public static func armBase(_ seven: Bool) -> SIMD3<Float> {
+        SIMD3(0, seven ? 0.333 : 0.1807, 0)
+    }
+
     public static func defaultArmChain(
         isSevenDOF: Bool,
         specs: [JointAxisSpec],
@@ -119,25 +129,23 @@ public enum IKSolver {
         lockedIDs: Set<String>
     ) -> [KinematicJoint] {
         let count = isSevenDOF ? 7 : 6
-        let axes: [SIMD3<Float>] = [
-            SIMD3<Float>(0, 1, 0), // J1 base yaw
-            SIMD3<Float>(0, 0, 1), // J2 shoulder pitch
-            isSevenDOF ? SIMD3<Float>(0, 1, 0) : SIMD3<Float>(0, 0, 1), // J3 roll (7DOF) or elbow pitch (6DOF)
-            SIMD3<Float>(0, 0, 1), // J4 elbow / wrist1
-            SIMD3<Float>(0, 1, 0), // J5 forearm / wrist2
-            SIMD3<Float>(0, 0, 1), // J6 wrist pitch
-            SIMD3<Float>(0, 1, 0)  // J7 flange roll
+        let z = SIMD3<Float>(0, 0, 1)
+        let y = SIMD3<Float>(0, 1, 0)
+        let axes = isSevenDOF ? Array(repeating: z, count: 7) : [z, y, y, y, z, y]
+        // Joint origins, mount rotations and tool offsets are in the CAD link frames.
+        let halfPi = Float.pi / 2
+        let mounts: [Float] = isSevenDOF
+            ? [-halfPi, -halfPi, halfPi, halfPi, -halfPi, halfPi, halfPi]
+            : [-halfPi, 0, 0, 0, 0, 0]
+        let links: [SIMD3<Float>] = isSevenDOF ? [
+            .zero, SIMD3(0, -0.316, 0), SIMD3(0.0825, 0, 0), SIMD3(-0.0825, 0.384, 0),
+            .zero, SIMD3(0.088, 0, 0), SIMD3(0, 0, 0.107)
+        ] : [
+            SIMD3(0, 0.176, 0), SIMD3(0, -0.137, 0.6127), SIMD3(0, 0, 0.57155),
+            SIMD3(0, 0.13515, 0), SIMD3(0, 0, 0.11985), SIMD3(0, 0.11655, 0)
         ]
-        let links: [SIMD3<Float>] = [
-            SIMD3<Float>(0, 0.34, 0),
-            SIMD3<Float>(0, 0.52, 0),
-            isSevenDOF ? SIMD3<Float>(0, 0.32, 0) : SIMD3<Float>(0, 0.46, 0),
-            SIMD3<Float>(0, 0.38, 0),
-            SIMD3<Float>(0, 0.24, 0),
-            SIMD3<Float>(0, 0.18, 0),
-            SIMD3<Float>(0, 0.14, 0)
-        ]
-
+        let tool = isSevenDOF ? simd_quatf(angle: -.pi / 4, axis: z)
+            : simd_quatf(angle: -halfPi, axis: SIMD3(1, 0, 0))
         var result: [KinematicJoint] = []
         for i in 0..<count {
             let id = "j\(i + 1)"
@@ -152,7 +160,9 @@ public enum IKSolver {
                 minDeg: minD,
                 maxDeg: maxD,
                 angleDeg: val,
-                isLocked: lockedIDs.contains(id)
+                isLocked: lockedIDs.contains(id),
+                mount: simd_quatf(angle: mounts[i], axis: SIMD3(1, 0, 0)),
+                tool: i == count - 1 ? tool : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
             ))
         }
         return result
@@ -166,7 +176,7 @@ public enum IKSolver {
         lockedIDs: Set<String>,
         deltaMeters: SIMD3<Float>
     ) -> (joints: [KinematicJoint], endEffector: SIMD3<Float>) {
-        let basePos = SIMD3<Float>(0, 0.14, 0)
+        let basePos = armBase(isSevenDOF)
         let chain = defaultArmChain(isSevenDOF: isSevenDOF, specs: specs, currentValues: currentValues, lockedIDs: lockedIDs)
         let fkBefore = forwardKinematics(joints: chain, basePosition: basePos)
         let target = fkBefore.endEffectorPosition + deltaMeters

@@ -253,7 +253,7 @@ public enum CollisionChecker {
 
         for link in rig.links {
             var caps: [CapsulePrimitive] = []
-            for vis in link.visuals {
+            for vis in (link.collisions?.isEmpty == false ? link.collisions ?? [] : link.visuals) {
                 let originPos = vis.origin?.simdPosition ?? .zero
                 let originRot = vis.origin?.simdOrientation ?? simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
 
@@ -307,7 +307,7 @@ public enum CollisionChecker {
                         let estRadius = max(0.025, min(0.075, len * 0.14))
                         caps.append(CapsulePrimitive(linkID: link.id, localStart: .zero, localEnd: farthest, radius: estRadius))
                     } else {
-                        let scale = vis.scale.map { Float(max($0[0], max($0.count > 1 ? $0[1] : 1, $0.count > 2 ? $0[2] : 1))) } ?? 1.0
+                        let scale = Float(vis.scale?.prefix(3).map(abs).max() ?? 1)
                         caps.append(SpherePrimitive(linkID: link.id, localCenter: originPos, radius: max(0.03, 0.045 * scale)).asCapsule())
                     }
                 }
@@ -364,7 +364,7 @@ public enum CollisionChecker {
         for (i, j) in joints.enumerated() {
             let start = pos
             let q = simd_quatf(angle: j.angleDeg * .pi / 180.0, axis: j.axis)
-            rot = simd_normalize(rot * q)
+            rot = simd_normalize(rot * j.mount * q)
             pos += rot.act(j.linkOffset)
             let defaultR: Float = max(0.03, 0.062 - Float(i) * 0.004)
             let r = (linkRadii != nil && i < linkRadii!.count) ? linkRadii![i] : defaultR
@@ -372,6 +372,10 @@ public enum CollisionChecker {
 
             if i > 0 {
                 adjacent.insert(LinkPairKey(joints[i - 1].id, j.id))
+            }
+            // Co-located Panda axes share a housing even across the zero-length spacer.
+            if i > 1 && simd_length(joints[i - 1].linkOffset) < 0.00001 {
+                adjacent.insert(LinkPairKey(joints[i - 2].id, j.id))
             }
             if i == 0 {
                 floorIgnored.insert(j.id)

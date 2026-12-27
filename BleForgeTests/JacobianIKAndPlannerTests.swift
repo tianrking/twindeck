@@ -442,14 +442,21 @@ final class JacobianIKAndPlannerTests: XCTestCase {
             orientation: simd_normalize(simd_quatf(angle: 0.15, axis: SIMD3<Float>(0, 1, 0)) * startPose.orientation)
         )
 
+        // The previous synthetic arm could reach this pose, the CAD chain cannot.
+        let partial = JacobianIKSolver.computeCartesianPath(joints: chain, targetPose: goalPose,
+            options: JacobianIKOptions(maxIterations: 30, basePosition: basePos))
+        XCTAssertLessThan(partial.fraction, 1)
+        let reachable = KinematicPose(position: startPose.position + SIMD3<Float>(0.06, -0.08, 0),
+                                       orientation: startPose.orientation)
         let out = JacobianIKSolver.computeCartesianPath(
             joints: chain,
-            targetPose: goalPose,
+            targetPose: reachable,
             eefStepMeters: 0.02,
             options: JacobianIKOptions(maxIterations: 30, basePosition: basePos)
         )
         XCTAssertEqual(out.fraction, 1.0, accuracy: 1e-4)
         XCTAssertGreaterThanOrEqual(out.endEffectorTrail.count, 4)
+        XCTAssertLessThan(simd_distance(out.endEffectorTrail.last ?? .zero, reachable.position), 0.004)
     }
 
     func testTF2FrameTreeAndURDFInertialCollisionParsing() throws {
