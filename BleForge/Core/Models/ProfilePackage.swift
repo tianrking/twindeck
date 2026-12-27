@@ -82,6 +82,14 @@ public struct ProfilePackage: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
+    public func validateRig() throws {
+        if let rig = manifest.customRig {
+            try rig.validateTree()
+        } else if let xml = urdf, !xml.isEmpty {
+            _ = try URDFParser.parse(xmlString: xml)
+        }
+    }
+
     /// Aggregates declared joint widgets AND any movable joints discovered dynamically from URDF / customRig.
     public func effectiveJointSpecs() -> [JointAxisSpec] {
         var specs = manifest.allJointSpecs()
@@ -239,7 +247,7 @@ public enum GzipCodec {
         }
         defer { inflateEnd(&stream) }
 
-        var output = Data(capacity: data.count * 2)
+        var output = Data(capacity: min(data.count, 4 * 1024 * 1024))
         let chunkSize = 16_384
         var buffer = [UInt8](repeating: 0, count: chunkSize)
 
@@ -260,6 +268,9 @@ public enum GzipCodec {
                 let produced = chunkSize - Int(stream.avail_out)
                 if produced > 0 {
                     output.append(buffer, count: produced)
+                }
+                guard output.count <= 64 * 1024 * 1024 else {
+                    throw GzipError.decompressionFailed(Z_MEM_ERROR)
                 }
                 if status != Z_OK && status != Z_STREAM_END {
                     throw GzipError.decompressionFailed(status)

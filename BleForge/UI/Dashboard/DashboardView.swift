@@ -19,7 +19,7 @@ public struct DashboardView: View {
                         hotReloadBanner(banner)
                     }
 
-                    let resolvedRig = coordinator.activePackage.resolvedCustomRig()
+                    let resolvedRig = coordinator.activeRig
                     if show3DTwin, let model3D = coordinator.activePackage.manifest.model3D ?? (resolvedRig != nil ? .custom : nil) {
                         let pair = coordinator.activePackage.manifest.primaryJointActionAndTarget()
                         Interactive3DViewportView(
@@ -28,11 +28,11 @@ public struct DashboardView: View {
                             customRig: resolvedRig,
                             assets: coordinator.activePackage.assets ?? [:],
                             rigSignature: coordinator.activePackage.rigSignature,
-                            jointSpecs: coordinator.activePackage.effectiveJointSpecs(),
+                            jointSpecs: coordinator.activeJointSpecs,
                             jointAction: pair.action,
                             jointTarget: pair.target
                         )
-                        .id(coordinator.activePackage.rigSignature)
+                        .id(coordinator.sceneGeneration)
                     }
 
                     if coordinator.activePackage.manifest.pages.count > 1 {
@@ -69,7 +69,7 @@ public struct DashboardView: View {
                             Image(systemName: store.isPro ? "crown.fill" : "crown")
                                 .foregroundStyle(store.isPro ? ForgeTheme.warning : .secondary)
                         }
-                        if coordinator.activePackage.manifest.model3D != nil || coordinator.activePackage.resolvedCustomRig() != nil {
+                        if coordinator.activePackage.manifest.model3D != nil || coordinator.activeRig != nil {
                             Button {
                                 withAnimation(.spring(response: 0.25)) {
                                     show3DTwin.toggle()

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SceneKit
 import simd
 
@@ -7,10 +8,17 @@ import simd
 public final class STLMeshLoader {
     public static let shared = STLMeshLoader()
 
-    private let lock = NSLock()
-    private var cache: [String: SCNGeometry] = [:]
+    private let cache = NSCache<NSString, SCNGeometry>()
 
-    private init() {}
+    private init() {
+        cache.totalCostLimit = 64 * 1024 * 1024
+        cache.countLimit = 96
+    }
+
+    private func remember(_ geometry: SCNGeometry, key: String) {
+        let bytes = geometry.sources.reduce(0) { $0 + $1.data.count } + geometry.elements.reduce(0) { $0 + $1.data.count }
+        cache.setObject(geometry, forKey: key as NSString, cost: bytes)
+    }
 
     public func loadBundled(
         name: String,
@@ -20,9 +28,7 @@ public final class STLMeshLoader {
         let baseName = name.hasSuffix(".stl") ? String(name.dropLast(4)) : name
         let cacheKey = "\(baseName)::\(normalizeToExtent.map { String(format: "%.3f", $0) } ?? "raw")"
 
-        lock.lock()
-        let cached = cache[cacheKey]
-        lock.unlock()
+        let cached = cache.object(forKey: cacheKey as NSString)
 
         let geometry: SCNGeometry
         if let cached {
@@ -36,9 +42,7 @@ public final class STLMeshLoader {
                   let parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent) else {
                 return nil
             }
-            lock.lock()
-            cache[cacheKey] = parsed
-            lock.unlock()
+            remember(parsed, key: cacheKey)
             geometry = parsed.copy() as? SCNGeometry ?? parsed
         }
 
@@ -55,11 +59,10 @@ public final class STLMeshLoader {
         normalizeToExtent: Float? = nil,
         material: SCNMaterial? = nil
     ) -> SCNNode? {
-        let fullKey = "mem::\(cacheKey)::\(data.count)::\(normalizeToExtent.map { String(format: "%.3f", $0) } ?? "raw")"
+        let digest = Data(SHA256.hash(data: data)).base64EncodedString()
+        let fullKey = "mem::\(cacheKey)::\(digest)::\(normalizeToExtent.map { String(format: "%.3f", $0) } ?? "raw")"
 
-        lock.lock()
-        let cached = cache[fullKey]
-        lock.unlock()
+        let cached = cache.object(forKey: fullKey as NSString)
 
         let geometry: SCNGeometry
         if let cached {
@@ -75,9 +78,7 @@ public final class STLMeshLoader {
             guard let parsed else {
                 return nil
             }
-            lock.lock()
-            cache[fullKey] = parsed
-            lock.unlock()
+            remember(parsed, key: fullKey)
             geometry = parsed.copy() as? SCNGeometry ?? parsed
         }
 
@@ -258,6 +259,7 @@ public final class STLMeshLoader {
                 let parts = line.split(whereSeparator: \.isWhitespace)
                 if parts.count >= 4,
                    let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3]) {
+                    guard x.isFinite, y.isFinite, z.isFinite else { return nil }
                     rawVerts.append(SIMD3<Float>(x, y, z))
                 }
             } else if line.hasPrefix("f ") {
@@ -274,13 +276,14 @@ public final class STLMeshLoader {
                     }
                 }
                 guard faceIdx.count >= 3 else { continue }
+                guard positions.count / 3 + faceIdx.count - 2 <= 1_000_000 else { return nil }
                 let v0 = rawVerts[faceIdx[0]]
                 for i in 1..<(faceIdx.count - 1) {
                     let v1 = rawVerts[faceIdx[i]]
                     let v2 = rawVerts[faceIdx[i + 1]]
                     let cross = simd_cross(v1 - v0, v2 - v0)
                     let len = simd_length(cross)
-                    let n = len > 1e-7 ? (cross / len) : SIMD3<Float>(0, 1, 0)
+                    let n = len.isFinite && len > 1e-7 ? (cross / len) : SIMD3<Float>(0, 1, 0)
                     positions.append(v0); positions.append(v1); positions.append(v2)
                     normals.append(n); normals.append(n); normals.append(n)
                 }

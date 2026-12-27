@@ -244,6 +244,46 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
         self.joints = joints
     }
 
+    /// Validate before building recursive SceneKit, collision and solver trees.
+    public func validateTree() throws {
+        let ids = Set(links.map(\.id))
+        guard !links.isEmpty, ids.count == links.count, !ids.contains(""), links.count <= 1024,
+              Set(joints.map(\.id)).count == joints.count else {
+            throw URDFParseError.malformedXML("Invalid or duplicate link/joint IDs")
+        }
+        func valid(_ values: [Double]?) -> Bool {
+            values?.allSatisfy { $0.isFinite && abs($0) <= 1_000_000 } ?? true
+        }
+        var parents = [String: String]()
+        for joint in joints {
+            guard !joint.id.isEmpty, ids.contains(joint.parent), ids.contains(joint.child),
+                  parents.updateValue(joint.parent, forKey: joint.child) == nil,
+                  valid(joint.axis), valid(joint.origin?.xyz), valid(joint.origin?.rpy),
+                  valid([joint.min, joint.max, joint.defaultValue].compactMap { $0 }),
+                  (joint.min ?? -.infinity) <= (joint.max ?? .infinity) else {
+                throw URDFParseError.malformedXML("Invalid joint \(joint.id)")
+            }
+        }
+        for link in links {
+            var cursor = link.id
+            var depth = 0
+            while let parent = parents[cursor] {
+                depth += 1
+                guard depth <= 128 else { throw URDFParseError.malformedXML("Cyclic or too deep: \(link.id)") }
+                cursor = parent
+            }
+            for shape in link.visuals + (link.collisions ?? []) {
+                guard valid(shape.origin?.xyz), valid(shape.origin?.rpy), valid(shape.size), valid(shape.scale),
+                      valid([shape.radius, shape.length].compactMap { $0 }) else {
+                    throw URDFParseError.malformedXML("Invalid geometry on \(link.id)")
+                }
+            }
+        }
+        guard ids.count == parents.count + 1, ikTipLink.map(ids.contains) ?? true else {
+            throw URDFParseError.malformedXML("Disconnected robot or unknown tip")
+        }
+    }
+
     /// Root link = link that never appears as a joint child.
     public func rootLinkID() -> String? {
         let children = Set(joints.map(\.child))
@@ -277,14 +317,14 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
                 label: j.label ?? j.id,
                 min: j.min ?? defaultMin,
                 max: j.max ?? defaultMax,
-                defaultValue: j.defaultValue ?? 0,
+                defaultValue: max(j.min ?? defaultMin, min(j.max ?? defaultMax, j.defaultValue ?? 0)),
                 unit: j.unit ?? defaultUnit,
                 bindKey: j.bindKey ?? j.id
             )
         }
     }
 
-    /// Finds the primary serial kinematic chain of revolute/continuous joints from root to either `ikTipLink`
+    /// Finds the primary serial kinematic chain of movable joints from root to either `ikTipLink`
     /// or the deepest movable leaf link, enabling automatic multi-axis IK for any custom robot arm.
     public func primaryIKChain() -> (jointIDs: [String], tipLinkID: String?) {
         guard let root = rootLinkID() else { return ([], nil) }
@@ -314,7 +354,7 @@ public struct CustomRigSpec: Codable, Equatable, Sendable {
             }
             for j in children where !nextVisited.contains(j.child) {
                 var next = chain
-                if (j.type == .revolute || j.type == .continuous) && j.role != .wheel && j.role != .rotor && j.role != .tiltPod {
+                if j.isMovable && j.role != .wheel && j.role != .rotor && j.role != .tiltPod {
                     next.append(j.id)
                 }
                 dfs(linkID: j.child, chain: next, visited: nextVisited)
@@ -378,7 +418,7 @@ public enum URDFParser {
             && !delegate.joints.contains(where: { $0.type == .revolute && $0.role == nil })
         )
 
-        return CustomRigSpec(
+        let rig = CustomRigSpec(
             name: delegate.robotName.isEmpty ? "Custom URDF Robot" : delegate.robotName,
             upAxis: "z",
             vehicleControl: hasVehicleHint,
@@ -386,6 +426,8 @@ public enum URDFParser {
             links: resolvedLinks,
             joints: delegate.joints
         )
+        try rig.validateTree()
+        return rig
     }
 
     private final class Delegate: NSObject, XMLParserDelegate {
@@ -566,7 +608,7 @@ public enum URDFParser {
                         parent: "",
                         child: "",
                         origin: DynamicPose3D(),
-                        axis: [0, 0, 1],
+                        axis: [1, 0, 0],
                         role: inferredRole
                     )
                 }
@@ -583,11 +625,11 @@ public enum URDFParser {
 
             case "axis":
                 if currentJoint != nil {
-                    currentJoint?.axis = Self.parseVector3(attrs["xyz"], defaultValue: [0, 0, 1])
+                    currentJoint?.axis = Self.parseVector3(attrs["xyz"], defaultValue: [1, 0, 0])
                 }
 
             case "limit":
-                if var j = currentJoint {
+                if var j = currentJoint, j.type != .continuous {
                     let lo = attrs["lower"].flatMap(Double.init)
                     let hi = attrs["upper"].flatMap(Double.init)
                     if j.type == .prismatic {
@@ -679,7 +721,7 @@ public enum URDFParser {
 
         private static func rgbaStringToHex(_ text: String) -> String? {
             let nums = text.split(whereSeparator: { $0.isWhitespace }).compactMap { Double($0) }
-            guard nums.count >= 3 else { return nil }
+            guard nums.count >= 3, nums.prefix(3).allSatisfy(\.isFinite) else { return nil }
             let r = Int(max(0, min(1, nums[0])) * 255.0)
             let g = Int(max(0, min(1, nums[1])) * 255.0)
             let b = Int(max(0, min(1, nums[2])) * 255.0)

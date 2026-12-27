@@ -99,6 +99,8 @@ final class RobotHubAndOBJTests: XCTestCase {
             assets: pkg.assets ?? [:],
             rigSignature: pkg.rigSignature
         )
+        XCTAssertTrue(sceneRig.missingMeshNames.isEmpty)
+        XCTAssertEqual(sceneRig.loadedMeshCount, rigSpec.links.flatMap(\.visuals).filter { $0.type == .mesh }.count)
         XCTAssertGreaterThanOrEqual(sceneRig.jointNodes.count, 5)
 
         let coordinator = AppCoordinator()
@@ -131,6 +133,9 @@ final class RobotHubAndOBJTests: XCTestCase {
         let rig = try XCTUnwrap(pkg.resolvedCustomRig())
         XCTAssertGreaterThanOrEqual(pkg.effectiveJointSpecs().count, 7)
         let sceneRig = Robot3DSceneRig(modelType: .custom, customRig: rig, assets: pkg.assets ?? [:], rigSignature: pkg.rigSignature)
+        XCTAssertTrue(sceneRig.missingMeshNames.isEmpty)
+        XCTAssertEqual(sceneRig.loadedMeshCount, 8)
+        XCTAssertEqual(pkg.assets?.count, 8)
         XCTAssertGreaterThanOrEqual(sceneRig.jointNodes.count, 7)
     }
 }

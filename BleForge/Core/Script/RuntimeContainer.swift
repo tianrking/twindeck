@@ -18,6 +18,7 @@ public final class RuntimeContainer {
     public func hotSwap(package: ProfilePackage) -> Result<HotReloadEvent, Error> {
         do {
             try ManifestValidator.validate(package.manifest)
+            try package.validateRig()
 
             let candidateEngine: ScriptEngine?
             switch package.manifest.runtime {

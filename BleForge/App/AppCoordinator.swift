@@ -29,6 +29,10 @@ public final class AppCoordinator: ObservableObject {
     // Profile & Runtime State
     @Published public var profiles: [ProfilePackage] = []
     @Published public var activePackage: ProfilePackage
+    public private(set) var activeRig: CustomRigSpec?
+    public private(set) var activeJointSpecs: [JointAxisSpec] = []
+    public private(set) var sceneGeneration = UUID()
+    private var linearIDs: Set<String> = []
     @Published public var selectedPageID: String = ""
     @Published public var telemetryValues: [String: AnyValue] = [:]
     @Published public var liveJointAngles: [String: Double] = [:]
@@ -126,8 +130,11 @@ public final class AppCoordinator: ObservableObject {
         }
         self.profiles = merged
         // On a fresh install, open directly into the flagship UR10e 6-DOF 3D digital twin for instant visual delight
-        let initial = saved.first
-            ?? merged.first(where: { $0.manifest.id == "eu.w0x7ce.nvidia.ur10e" })
+        let initial = saved.first(where: {
+            (try? $0.validateRig()) != nil && (try? ManifestValidator.validate($0.manifest)) != nil &&
+            !($0.revision.hasPrefix("hf-") && $0.urdf == nil)
+        })
+            ?? merged.first(where: { $0.manifest.id == "eu.w0x7ce.nvidia.ur10-arm" })
             ?? merged[0]
         self.activePackage = initial
         self.selectedPageID = initial.manifest.pages.first?.id ?? ""
@@ -279,6 +286,15 @@ public final class AppCoordinator: ObservableObject {
 
         let pkg = try store.importFile(at: url)
         _ = applyHotReload(pkg, silentBanner: false, persist: false)
+    }
+
+    /// Compression of CAD assets should not block the main thread.
+    public func installHubPackage(_ package: ProfilePackage) async throws {
+        let store = self.store
+        try await Task.detached(priority: .utility) {
+            try store.save(package)
+        }.value
+        upsertProfileInMemory(package)
     }
 
     /// Saves a downloaded Robot Model Hub package into persistent offline cache and registers it in `profiles`.
@@ -595,7 +611,7 @@ public final class AppCoordinator: ObservableObject {
     public func sendJointStateOverWiFi(_ jointsDeg: [String: Double]) {
         guard wifiConnectionState.isConnected else { return }
         if wifiConfig.kind == .rosBridgeWS {
-            rosBridgeTransport.publishJointState(jointsDeg)
+            rosBridgeTransport.publishJointState(jointsDeg, linearIDs: linearIDs)
             wifiTxPackets += 1
         }
     }
@@ -603,7 +619,7 @@ public final class AppCoordinator: ObservableObject {
     public func publishTrajectoryOverWiFi(_ trajectory: PlannedTrajectory) {
         guard wifiConnectionState.isConnected else { return }
         if wifiConfig.kind == .rosBridgeWS {
-            rosBridgeTransport.publishTrajectory(trajectory)
+            rosBridgeTransport.publishTrajectory(trajectory, linearIDs: linearIDs)
             wifiTxPackets += 1
         }
     }
@@ -660,10 +676,14 @@ public final class AppCoordinator: ObservableObject {
             t.onJointStatesReceived = { [weak self, weak t] jointMap in
                 Task { @MainActor in
                     guard let self, self.activeWiFiTransport === t else { return }
-                    for (id, deg) in jointMap {
-                        self.liveJointAngles[id] = deg
-                        self.pendingTelemetry[id] = .double(deg)
+                    var frame = self.liveJointAngles
+                    for spec in self.activeJointSpecs {
+                        guard let deg = jointMap[spec.id], deg.isFinite else { continue }
+                        let value = self.linearIDs.contains(spec.id) ? deg * .pi / 180 : deg
+                        frame[spec.id] = value
+                        self.pendingTelemetry[spec.bindKey ?? spec.id] = .double(value)
                     }
+                    self.liveJointAngles = frame
                 }
             }
             t.onLog = { [weak self, weak t] dir, tag, msg, hex in
@@ -731,20 +751,29 @@ public final class AppCoordinator: ObservableObject {
         switch result {
         case .success(let event):
             let previousID = activePackage.manifest.id
+            let rig = package.resolvedCustomRig()
+            let specs = package.effectiveJointSpecs()
+            let changed = previousID != package.manifest.id || rig != activeRig || specs != activeJointSpecs ||
+                package.manifest.model3D != activePackage.manifest.model3D || package.assets != activePackage.assets
+            activeRig = rig
+            activeJointSpecs = specs
+            linearIDs = Set(specs.filter { $0.unit == "m" }.map(\.id))
+            if changed { sceneGeneration = UUID() }
             activePackage = package
             upsertProfileInMemory(package)
             if persist && package.source != .builtin {
                 try? store.save(package)
             }
 
-            if previousID != package.manifest.id {
+            if changed {
+                lastJointBLESendAt.removeAll()
                 pendingTelemetry.removeAll(keepingCapacity: true)
                 pendingChartPoints.removeAll(keepingCapacity: true)
                 telemetryValues.removeAll()
                 liveJointAngles.removeAll()
                 chartSeries.removeAll()
                 selectedPageID = package.manifest.pages.first?.id ?? ""
-                for j in package.effectiveJointSpecs() {
+                for j in specs {
                     let lo = min(j.min, j.max)
                     let hi = max(j.min, j.max)
                     let def = j.defaultValue ?? 0
@@ -937,22 +966,39 @@ public final class AppCoordinator: ObservableObject {
         target: String,
         forceSend: Bool = false
     ) {
-        // Immediate 60fps UI + 3D state update (zero lag)
-        liveJointAngles[id] = displayAngle
-        if let bk = bindKey, !bk.isEmpty {
-            telemetryValues[bk] = .double(displayAngle)
-        }
+        setJointFrame([(id, bindKey, displayAngle, hardwareAngle ?? displayAngle)],
+                      action: action, target: target, forceSend: forceSend)
+    }
 
-        // Throttle BLE/Wi-Fi packet transmission using global preference (10/20/30 Hz) while always sending final release frame
+    /// Publish a complete pose once. Subscribers never receive a partially updated chain.
+    public func setJointFrame(
+        _ updates: [(id: String, bindKey: String?, display: Double, hardware: Double)],
+        action: String, target: String, forceSend: Bool
+    ) {
+        guard !updates.isEmpty, updates.allSatisfy({ Float($0.display).isFinite && $0.hardware.isFinite }) else { return }
+        var frame = liveJointAngles
+        var state = telemetryValues
+        for u in updates {
+            frame[u.id] = u.display
+            if let key = u.bindKey, !key.isEmpty { state[key] = .double(u.display) }
+        }
+        liveJointAngles = frame
+        telemetryValues = state
+        guard isAnyHardwareConnected else { return }
         let now = Date()
-        let last = lastJointBLESendAt[id] ?? .distantPast
-        if forceSend || now.timeIntervalSince(last) >= AppPreferences.shared.bleCommandMinInterval {
-            lastJointBLESendAt[id] = now
-            let synthetic = WidgetSpec(id: "live_joint_\(id)", type: .jointGroup, title: id, action: action, target: target)
-            triggerWidget(synthetic, value: .object(["joint": .string(id), "value": .double(hardwareAngle ?? displayAngle)]))
-            if wifiConnectionState.isConnected && wifiConfig.kind == .rosBridgeWS {
-                sendJointStateOverWiFi(liveJointAngles)
+        var publish = false
+        for u in updates {
+            let last = lastJointBLESendAt[u.id] ?? .distantPast
+            guard forceSend || now.timeIntervalSince(last) >= AppPreferences.shared.bleCommandMinInterval else { continue }
+            lastJointBLESendAt[u.id] = now
+            publish = true
+            if connectionState.isConnected || wifiConfig.kind != .rosBridgeWS {
+                let widget = WidgetSpec(id: "live_joint_\(u.id)", type: .jointGroup, title: u.id, action: action, target: target)
+                triggerWidget(widget, value: .object(["joint": .string(u.id), "value": .double(u.hardware)]))
             }
+        }
+        if publish && wifiConnectionState.isConnected && wifiConfig.kind == .rosBridgeWS {
+            sendJointStateOverWiFi(frame)
         }
     }
 

@@ -234,8 +234,8 @@ public struct RobotModelHubContentView: View {
                 .foregroundStyle(Color(hex: "#76B900"))
                 .padding(.top, 2)
             Text(L10n.bi(
-                "NVIDIA Isaac Sim 原包多为 OpenUSD (.usd)，此处已将 Isaac Lab / PhysicalAI 全部标杆机器人映射为官方开源 URDF + STL/OBJ，点下载即可离线 3D 控制。",
-                "Maps NVIDIA Isaac Lab & PhysicalAI flagship robots to verified open-source URDF + STL/OBJ meshes for 1-tap offline 3D control."
+                "仅下载机器人描述与网格。离线仿真需要完整的 URDF 和 STL/OBJ，不支持 USD 或模型权重。",
+                "Offline simulation requires URDF and STL/OBJ geometry. USD and model weights are unsupported."
             ))
                 .font(.caption2)
                 .foregroundStyle(.secondary)

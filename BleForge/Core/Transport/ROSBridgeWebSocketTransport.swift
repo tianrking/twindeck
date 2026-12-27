@@ -64,11 +64,12 @@ public enum ROSBridgeProtocol {
     public static func encodeJointStatePublish(
         topic: String,
         jointsDeg: [String: Double],
-        inRadians: Bool = false
+        inRadians: Bool = false,
+        linearIDs: Set<String> = []
     ) -> String? {
         let sorted = jointsDeg.sorted { $0.key < $1.key }
         let names = sorted.map(\.key)
-        let positions = sorted.map { inRadians ? $0.value : ($0.value * degToRad) }
+        let positions = sorted.map { inRadians || linearIDs.contains($0.key) ? $0.value : ($0.value * degToRad) }
         let obj: [String: Any] = [
             "op": "publish",
             "topic": topic,
@@ -84,21 +85,26 @@ public enum ROSBridgeProtocol {
     public static func encodeJointTrajectoryPublish(
         topic: String,
         trajectory: PlannedTrajectory,
-        maxPoints: Int = 60
+        maxPoints: Int = 60,
+        linearIDs: Set<String> = []
     ) -> String? {
         let names = trajectory.jointIDs
         guard !names.isEmpty, !trajectory.samples.isEmpty else { return nil }
 
-        let strideStep = max(1, Int(ceil(Double(trajectory.samples.count) / Double(max(2, maxPoints)))))
+        let last = trajectory.samples.count - 1
+        let count = min(last + 1, max(2, maxPoints))
+        func scale(_ id: String) -> Double { linearIDs.contains(id) ? 1 : degToRad }
         var points: [[String: Any]] = []
-        for idx in stride(from: 0, to: trajectory.samples.count, by: strideStep) {
+        for i in 0..<count {
+            let idx = i * last / max(1, count - 1)
             let s = trajectory.samples[idx]
+            guard s.time.isFinite, s.time >= 0, s.time < Double(Int32.max) else { return nil }
             let sec = Int(floor(s.time))
             let nsec = Int((s.time - Double(sec)) * 1_000_000_000.0)
             points.append([
-                "positions": names.map { (s.positions[$0] ?? 0) * degToRad },
-                "velocities": names.map { (s.velocities[$0] ?? 0) * degToRad },
-                "accelerations": names.map { (s.accelerations[$0] ?? 0) * degToRad },
+                "positions": names.map { (s.positions[$0] ?? 0) * scale($0) },
+                "velocities": names.map { (s.velocities[$0] ?? 0) * scale($0) },
+                "accelerations": names.map { (s.accelerations[$0] ?? 0) * scale($0) },
                 "time_from_start": ["sec": sec, "nanosec": nsec]
             ])
         }
@@ -158,7 +164,7 @@ public enum ROSBridgeProtocol {
     }
 
     private static func jsonString(_ obj: [String: Any]) -> String? {
-        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
+        guard JSONSerialization.isValidJSONObject(obj), let data = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 }
@@ -246,17 +252,17 @@ public final class ROSBridgeWebSocketTransport: WiFiTransportProtocol {
         }
     }
 
-    public func publishJointState(_ jointsDeg: [String: Double]) {
+    public func publishJointState(_ jointsDeg: [String: Double], linearIDs: Set<String> = []) {
         guard state.isConnected,
-              let json = ROSBridgeProtocol.encodeJointStatePublish(topic: config.rosJointCommandTopic, jointsDeg: jointsDeg) else {
+              let json = ROSBridgeProtocol.encodeJointStatePublish(topic: config.rosJointCommandTopic, jointsDeg: jointsDeg, linearIDs: linearIDs) else {
             return
         }
         sendJSON(json)
     }
 
-    public func publishTrajectory(_ trajectory: PlannedTrajectory) {
+    public func publishTrajectory(_ trajectory: PlannedTrajectory, linearIDs: Set<String> = []) {
         guard state.isConnected,
-              let json = ROSBridgeProtocol.encodeJointTrajectoryPublish(topic: config.rosTrajectoryTopic, trajectory: trajectory) else {
+              let json = ROSBridgeProtocol.encodeJointTrajectoryPublish(topic: config.rosTrajectoryTopic, trajectory: trajectory, linearIDs: linearIDs) else {
             return
         }
         sendJSON(json)

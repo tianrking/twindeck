@@ -95,7 +95,7 @@ public struct HubRobotEntry: Codable, Identifiable, Equatable, Hashable, Sendabl
             return "Verified open-source URDF + STL/OBJ robot (\(repoID)\(pathText)). Ready for offline 3D digital twin & BLE control."
         }
         if repoType == .hfModel || repoType == .hfDataset {
-            return "HuggingFace \(repoType == .hfDataset ? "embodied dataset" : "robotics model") (\(repoID)) paired with interactive 3D digital twin & BLE teach-pendant."
+            return "HuggingFace \(repoType == .hfDataset ? "embodied dataset" : "robotics model") (\(repoID)) requires URDF and STL/OBJ geometry."
         }
         return summary
     }
@@ -132,76 +132,6 @@ public enum HubFeaturedCatalog {
     /// pairing NVIDIA's ecosystem models with real downloadable open-source URDF + STL/OBJ twins.
     public static func nvidiaIsaacAndPhysicalAIEntries() -> [HubRobotEntry] {
         let physicalAI: [HubRobotEntry] = [
-            HubRobotEntry(
-                id: "nv-physicalai-groot-x",
-                name: "NVIDIA PhysicalAI GR00T X-Embodiment",
-                organization: "NVIDIA · PhysicalAI",
-                category: "人形 / 移动操作",
-                summary: "HuggingFace nvidia/PhysicalAI-Robotics-GR00T-X-Embodiment-Sim 跨本体仿真集，一键绑定人形全身 3D 数字孪生与实时控制",
-                sourceKind: .huggingFace,
-                repoType: .hfDataset,
-                repoID: "nvidia/PhysicalAI-Robotics-GR00T-X-Embodiment-Sim",
-                branch: "main",
-                dofHint: "NVIDIA X-Embodiment",
-                estimatedSizeMB: 3.0,
-                tags: ["nvidia", "physicalai", "groot", "isaac", "humanoid", "huggingface"]
-            ),
-            HubRobotEntry(
-                id: "nv-groot-n1-7",
-                name: "NVIDIA GR00T N1.7-3B",
-                organization: "NVIDIA · GR00T",
-                category: "人形 / 移动操作",
-                summary: "NVIDIA 最新 GR00T N1.7 通用人形具身基础模型（HuggingFace 官方仓库），自动绑定双足人形示教台",
-                sourceKind: .huggingFace,
-                repoType: .hfModel,
-                repoID: "nvidia/GR00T-N1.7-3B",
-                branch: "main",
-                dofHint: "GR00T N1.7",
-                estimatedSizeMB: 2.8,
-                tags: ["nvidia", "groot", "n1.7", "humanoid", "huggingface"]
-            ),
-            HubRobotEntry(
-                id: "nv-groot-n1-6",
-                name: "NVIDIA GR00T N1.6-3B",
-                organization: "NVIDIA · GR00T",
-                category: "人形 / 移动操作",
-                summary: "NVIDIA GR00T N1.6 开源人形 VLA 模型（nvidia/GR00T-N1.6-3B），一键加载全身关节 3D 孪生",
-                sourceKind: .huggingFace,
-                repoType: .hfModel,
-                repoID: "nvidia/GR00T-N1.6-3B",
-                branch: "main",
-                dofHint: "GR00T N1.6",
-                estimatedSizeMB: 2.8,
-                tags: ["nvidia", "groot", "n1.6", "humanoid", "huggingface"]
-            ),
-            HubRobotEntry(
-                id: "nv-physicalai-vomp",
-                name: "NVIDIA PhysicalAI PhysicalAssets VoMP",
-                organization: "NVIDIA · PhysicalAI",
-                category: "工业与协作机械臂",
-                summary: "HuggingFace nvidia/PhysicalAI-Robotics-PhysicalAssets-VoMP 物理资产与操作集，关联 Franka 7 轴协作臂控制",
-                sourceKind: .huggingFace,
-                repoType: .hfDataset,
-                repoID: "nvidia/PhysicalAI-Robotics-PhysicalAssets-VoMP",
-                branch: "main",
-                dofHint: "NVIDIA Assets",
-                estimatedSizeMB: 2.5,
-                tags: ["nvidia", "physicalai", "vomp", "arm", "franka"]
-            ),
-            HubRobotEntry(
-                id: "nv-physicalai-grail",
-                name: "NVIDIA PhysicalAI Locomanipulation GRAIL",
-                organization: "NVIDIA · PhysicalAI",
-                category: "人形 / 移动操作",
-                summary: "NVIDIA 移动操作基准集 nvidia/PhysicalAI-Robotics-Locomanipulation-GRAIL，适配全身移动抓取控制",
-                sourceKind: .huggingFace,
-                repoType: .hfDataset,
-                repoID: "nvidia/PhysicalAI-Robotics-Locomanipulation-GRAIL",
-                branch: "main",
-                dofHint: "Locomanipulation",
-                estimatedSizeMB: 2.8,
-                tags: ["nvidia", "physicalai", "grail", "humanoid", "mobile"]
-            ),
             HubRobotEntry(
                 id: "nvidia-isaac-dd100",
                 name: "NVIDIA Isaac Sim Clearpath DD100",
@@ -535,21 +465,7 @@ public enum HubFeaturedCatalog {
                 tags: ["anymal", "anybotics", "nvidia", "isaac", "quadruped"]
             ),
 
-            // NVIDIA GR00T HuggingFace Flagship Policy Embodiment
-            HubRobotEntry(
-                id: "hf-nvidia-groot-n1-5",
-                name: "NVIDIA GR00T N1.5 人形具身大模型本体",
-                organization: "NVIDIA · HuggingFace",
-                category: "人形机器人",
-                summary: "直连 HuggingFace nvidia/GR00T-N1.5-3B 社区生态，一键绑定全身人形 3D 数字孪生与控制工作台",
-                sourceKind: .huggingFace,
-                repoType: .hfModel,
-                repoID: "nvidia/GR00T-N1.5-3B",
-                branch: "main",
-                dofHint: "Humanoid VLA",
-                estimatedSizeMB: 2.5,
-                tags: ["nvidia", "groot", "huggingface", "vla", "humanoid"]
-            )
-        ]
+            // Include a pinned URDF instead of a policy checkpoint with no robot geometry.
+        ] + loadRobotDescriptionsRegistry().filter { $0.id == "rd-iiwa7" }
     }
 }

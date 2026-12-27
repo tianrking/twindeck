@@ -452,6 +452,12 @@ public enum ManifestValidator {
                 if !seenWidgets.insert(widget.id).inserted {
                     throw ManifestValidationError.duplicateWidgetID(widget.id)
                 }
+                for joint in widget.joints ?? [] {
+                    guard abs(joint.min) <= 1_000_000, abs(joint.max) <= 1_000_000, joint.min <= joint.max,
+                          (joint.step ?? 1) >= 1e-9 else {
+                        throw ManifestValidationError.invalidSliderRange(joint.id)
+                    }
+                }
                 if widget.type == .slider {
                     let lo = widget.min ?? 0
                     let hi = widget.max ?? 100

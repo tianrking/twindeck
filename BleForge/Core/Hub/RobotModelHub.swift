@@ -70,9 +70,10 @@ public final class RobotModelHub: ObservableObject {
 
     public init() {
         let cfg = URLSessionConfiguration.default
+        cfg.httpMaximumConnectionsPerHost = 4
         cfg.timeoutIntervalForRequest = 10
         cfg.timeoutIntervalForResource = 60
-        cfg.httpAdditionalHeaders = ["User-Agent": "TwinDeck-iOS-RobotHub/1.1"]
+        cfg.httpAdditionalHeaders = ["User-Agent": "TwinDeck-iOS-RobotHub/1.2"]
         self.session = URLSession(configuration: cfg)
         loadCustomEntries()
     }
@@ -87,6 +88,10 @@ public final class RobotModelHub: ObservableObject {
         let byID = Dictionary(profiles.map { ($0.manifest.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for entry in allKnownEntries {
             if let pkg = byID[entry.localProfileID] {
+                if pkg.revision.hasPrefix("hf-") && pkg.urdf == nil {
+                    downloadStates[entry.id] = .failed(L10n.bi("旧缓存为示例模型，请重新下载", "Legacy sample model. Download again."))
+                    continue
+                }
                 let assetBytes = pkg.assets?.values.reduce(0) { $0 + $1.count } ?? 0
                 let totalBytes = assetBytes + (pkg.urdf?.utf8.count ?? 0) + pkg.script.utf8.count
                 downloadStates[entry.id] = .downloaded(
@@ -154,7 +159,7 @@ public final class RobotModelHub: ObservableObject {
                             name: repoID,
                             organization: "HuggingFace · \(author)",
                             category: inferCategory(from: repoID, tags: tags),
-                            summary: "HuggingFace 社区模型（下载量 \(formatCount(downloads))）· 自动提取 URDF/STL 或关联对应开源本体控制",
+                            summary: "HuggingFace 社区模型（下载量 \(formatCount(downloads))）· 需包含 URDF 和可渲染的网格",
                             sourceKind: .huggingFace,
                             repoType: .hfModel,
                             repoID: repoID,
@@ -179,7 +184,7 @@ public final class RobotModelHub: ObservableObject {
                             name: repoID,
                             organization: "HF Dataset · \(author)",
                             category: inferCategory(from: repoID, tags: tags),
-                            summary: "HuggingFace 具身数据集（下载量 \(formatCount(downloads))）· 自动匹配真实 URDF+STL 本体控制",
+                            summary: "HuggingFace 具身数据集（下载量 \(formatCount(downloads))）· 仅支持含 URDF 的仓库",
                             sourceKind: .huggingFace,
                             repoType: .hfDataset,
                             repoID: repoID,
@@ -255,6 +260,7 @@ public final class RobotModelHub: ObservableObject {
     // MARK: - Map-Style Offline Download & Auto-Assembly Pipeline
 
     public func downloadAndInstall(_ entry: HubRobotEntry, coordinator: AppCoordinator) async {
+        guard !state(for: entry).isDownloading else { return }
         downloadStates[entry.id] = .downloading(progress: 0.06, stage: "正在连接高速节点…")
         lastError = nil
 
@@ -270,7 +276,8 @@ public final class RobotModelHub: ObservableObject {
             }
 
             downloadStates[entry.id] = .downloading(progress: 0.96, stage: "正在写入离线缓存…")
-            try coordinator.saveAndRegisterHubPackage(pkg)
+            try ManifestValidator.validate(pkg.manifest)
+            try await coordinator.installHubPackage(pkg)
 
             let assetBytes = pkg.assets?.values.reduce(0) { $0 + $1.count } ?? 0
             let totalBytes = assetBytes + (pkg.urdf?.utf8.count ?? 0) + pkg.script.utf8.count
@@ -334,7 +341,7 @@ public final class RobotModelHub: ObservableObject {
             name: (name?.isEmpty == false ? name! : clean),
             organization: "自定义 HuggingFace 源",
             category: inferCategory(from: clean, tags: []),
-            summary: "自定义 HuggingFace \(isDataset ? "数据集" : "模型") 源，支持直连下载 URDF/STL 或智能匹配本体",
+            summary: "自定义 HuggingFace \(isDataset ? "数据集" : "模型") 源，需包含 URDF 和可渲染的网格",
             sourceKind: .customURL,
             repoType: isDataset ? .hfDataset : .hfModel,
             repoID: clean,
@@ -407,7 +414,7 @@ public final class RobotModelHub: ObservableObject {
 
     // MARK: - Download Implementations (Zero-Rate-Limit CDN First!)
 
-    private func downloadDirectURL(_ entry: HubRobotEntry) async throws -> ProfilePackage {
+    func downloadDirectURL(_ entry: HubRobotEntry) async throws -> ProfilePackage {
         guard let urlStr = entry.directURL else {
             throw NSError(domain: "TwinDeckHub", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效的直连 URL"])
         }
@@ -416,6 +423,10 @@ public final class RobotModelHub: ObservableObject {
 
         if urlStr.lowercased().hasSuffix(".tdpkg") || urlStr.lowercased().hasSuffix(".blepkg") || GzipCodec.isGzipped(data) {
             var pkg = try ProfilePackage.decodeBinary(data, overrideSource: .file)
+            guard let rig = pkg.resolvedCustomRig() else {
+                throw URDFParseError.emptyRobot
+            }
+            try await Self.validateMeshes(rig, assets: pkg.assets ?? [:], allowBasename: true)
             pkg.manifest.id = entry.localProfileID
             return pkg
         }
@@ -424,7 +435,21 @@ public final class RobotModelHub: ObservableObject {
             throw URDFParseError.invalidUTF8
         }
         let rig = try URDFParser.parse(xmlString: xml)
-        return buildControllablePackage(entry: entry, urdfXML: xml, rig: rig, assets: [:])
+        guard let base = URL(string: urlStr) else { throw URLError(.badURL) }
+        var urls: [String: String] = [:]
+        for raw in rig.referencedMeshPaths() {
+            let relative = raw.hasPrefix("package://")
+                ? String(raw.dropFirst("package://".count).split(separator: "/").dropFirst().joined(separator: "/"))
+                : raw
+            let root = raw.hasPrefix("package://") && base.deletingLastPathComponent().lastPathComponent == "urdf"
+                ? base.deletingLastPathComponent().deletingLastPathComponent() : base
+            guard let url = URL(string: relative, relativeTo: root)?.absoluteURL,
+                  url.scheme == base.scheme, url.host == base.host, url.port == base.port else { throw URLError(.badURL) }
+            urls[raw] = url.absoluteString
+        }
+        let assets = await downloadDirectURLMeshesConcurrently(entryID: entry.id, meshURLMap: urls)
+        try await Self.validateMeshes(rig, assets: assets)
+        return buildControllablePackage(entry: entry, urdfXML: xml, rig: rig, assets: assets)
     }
 
     /// Downloads URDF + STL/OBJ directly via jsDelivr CDN / GitHub Raw mirrors WITHOUT requiring rate-limited `api.github.com`
@@ -455,33 +480,18 @@ public final class RobotModelHub: ObservableObject {
         let neededMeshes = rig.referencedMeshPaths()
         let urdfDir = (resolvedURDFPath as NSString).deletingLastPathComponent
 
-        let assets: [String: Data]
-        if !optionalTreePaths.isEmpty {
-            let resolvedMap = resolveMeshPaths(needed: neededMeshes, urdfDir: urdfDir, repoPaths: optionalTreePaths)
-            assets = await downloadGitHubMeshesMultiMirror(
-                entryID: entry.id,
-                repoID: entry.repoID,
-                branch: entry.branch,
-                candidateListByKey: resolvedMap.mapValues { [$0] }
-            )
-        } else {
-            // Deterministic zero-API-call resolution (fast & immune to GitHub 60/hr rate limit!)
-            var candMap: [String: [String]] = [:]
-            for raw in neededMeshes {
-                let key = (raw as NSString).lastPathComponent
-                let candidates = buildDirectMeshCandidates(rawMesh: raw, urdfPath: resolvedURDFPath)
-                if !candidates.isEmpty {
-                    candMap[key] = candidates
-                }
-            }
-            assets = await downloadGitHubMeshesMultiMirror(
-                entryID: entry.id,
-                repoID: entry.repoID,
-                branch: entry.branch,
-                candidateListByKey: candMap
-            )
+        var candidates = [String: [String]]()
+        for raw in neededMeshes {
+            candidates[raw] = buildDirectMeshCandidates(rawMesh: raw, urdfPath: resolvedURDFPath)
         }
-
+        if !optionalTreePaths.isEmpty {
+            let resolved = resolveMeshPaths(needed: neededMeshes, urdfDir: urdfDir, repoPaths: optionalTreePaths, preservePaths: true)
+            for (raw, path) in resolved { candidates[raw] = [path] }
+        }
+        let assets = await downloadGitHubMeshesMultiMirror(
+            entryID: entry.id, repoID: entry.repoID, branch: entry.branch, candidateListByKey: candidates
+        )
+        try await Self.validateMeshes(rig, assets: assets)
         return buildControllablePackage(entry: entry, urdfXML: urdfXML, rig: rig, assets: assets)
     }
 
@@ -517,90 +527,35 @@ public final class RobotModelHub: ObservableObject {
             }
             let rig = try URDFParser.parse(xmlString: urdfXML)
             let urdfDir = (urdfPath as NSString).deletingLastPathComponent
-            let resolvedMeshMap = resolveMeshPaths(needed: rig.referencedMeshPaths(), urdfDir: urdfDir, repoPaths: hfPaths)
+            let resolvedMeshMap = resolveMeshPaths(needed: rig.referencedMeshPaths(), urdfDir: urdfDir, repoPaths: hfPaths, preservePaths: true)
             let assets = await downloadDirectURLMeshesConcurrently(
                 entryID: entry.id,
                 meshURLMap: resolvedMeshMap.mapValues { resolvePrefix + encodePath($0) }
             )
+            try await Self.validateMeshes(rig, assets: assets)
             return buildControllablePackage(entry: entry, urdfXML: urdfXML, rig: rig, assets: assets)
         }
 
-        // 2. Otherwise (VLA checkpoint / LeRobot dataset repo), match its embodiment to a real URDF+STL twin!
-        downloadStates[entry.id] = .downloading(progress: 0.30, stage: "匹配 HuggingFace 具身机器人本体…")
-        return try await buildEmbodimentMatchedPackage(for: entry)
+        throw NSError(domain: "TwinDeckHub", code: -4, userInfo: [NSLocalizedDescriptionKey:
+            L10n.bi("未找到可用 URDF，请检查仓库或选择含机器人描述的源。", "No URDF found. Check the repository or choose a robot description.")])
     }
 
-    private func buildEmbodimentMatchedPackage(for entry: HubRobotEntry) async throws -> ProfilePackage {
-        let hay = (entry.repoID + " " + entry.name + " " + entry.tags.joined(separator: " ")).lowercased()
-
-        if hay.contains("so101") || hay.contains("so-101") || hay.contains("so_101") {
-            if let so101 = featuredEntries.first(where: { $0.id == "lerobot-so101" }) {
-                var cloned = so101
-                cloned.id = entry.id
-                cloned.name = entry.name
-                cloned.organization = entry.organization
-                return try await downloadFromGitHub(cloned)
+    // A successful HTTP response alone cannot distinguish geometry from an LFS pointer or error page.
+    nonisolated static func validateMeshes(_ rig: CustomRigSpec, assets: [String: Data], allowBasename: Bool = false) async throws {
+        try rig.validateTree()
+        let paths = rig.referencedMeshPaths()
+        guard rig.links.contains(where: { !$0.visuals.isEmpty }) else { throw URDFParseError.malformedXML("No visual geometry") }
+        let counts = Dictionary(grouping: paths, by: { ($0 as NSString).lastPathComponent })
+        for path in paths {
+            try Task.checkCancellation()
+            let name = (path as NSString).lastPathComponent
+            let legacy = allowBasename && counts[name]?.count == 1 ? assets[name] : nil
+            guard let bytes = assets[path] ?? legacy,
+                  autoreleasepool(invoking: { STLMeshLoader.shared.load(data: bytes, cacheKey: path) != nil }) else {
+                throw NSError(domain: "TwinDeckHub", code: -5, userInfo: [NSLocalizedDescriptionKey:
+                    L10n.bi("网格缺失、超出容量或格式不支持：\(path)", "Missing, oversized or unsupported mesh: \(path)")])
             }
         }
-        if hay.contains("so100") || hay.contains("so-100") || hay.contains("so_100") || hay.contains("lerobot") {
-            if let so100 = featuredEntries.first(where: { $0.id == "lerobot-so100" }) {
-                var cloned = so100
-                cloned.id = entry.id
-                cloned.name = entry.name
-                cloned.organization = entry.organization
-                return try await downloadFromGitHub(cloned)
-            }
-        }
-        if hay.contains("piper") {
-            if let piper = featuredEntries.first(where: { $0.id == "agilex-piper" }) {
-                var cloned = piper
-                cloned.id = entry.id
-                cloned.name = entry.name
-                cloned.organization = entry.organization
-                return try await downloadFromGitHub(cloned)
-            }
-        }
-        if hay.contains("h1") {
-            if let h1 = featuredEntries.first(where: { $0.id == "unitree-h1" }) {
-                var cloned = h1
-                cloned.id = entry.id
-                cloned.name = entry.name
-                cloned.organization = entry.organization
-                return try await downloadFromGitHub(cloned)
-            }
-        }
-        if hay.contains("t1") || hay.contains("booster") {
-            if let t1 = featuredEntries.first(where: { $0.id == "booster-t1" }) {
-                var cloned = t1
-                cloned.id = entry.id
-                cloned.name = entry.name
-                cloned.organization = entry.organization
-                return try await downloadFromGitHub(cloned)
-            }
-        }
-
-        var basePkg: ProfilePackage
-        if hay.contains("groot") || hay.contains("gr00t") || hay.contains("humanoid") || hay.contains("g1") || hay.contains("gr1") {
-            basePkg = NvidiaRobotTemplates.grootUnitreeG1Humanoid()
-        } else if hay.contains("go2") || hay.contains("quadruped") || hay.contains("dog") {
-            basePkg = NvidiaRobotTemplates.anymalGo2Quadruped12DOF()
-        } else if hay.contains("hand") || hay.contains("allegro") || hay.contains("dex") {
-            basePkg = NvidiaRobotTemplates.shadowAllegroDexterousHand()
-        } else if hay.contains("ur10") || hay.contains("ur5") {
-            basePkg = NvidiaRobotTemplates.ur10Collaborator()
-        } else if hay.contains("carter") || hay.contains("rover") || hay.contains("amr") {
-            basePkg = NvidiaRobotTemplates.novaCarterKayaAMR()
-        } else {
-            basePkg = NvidiaRobotTemplates.frankaPandaFR3()
-        }
-
-        basePkg.manifest.id = entry.localProfileID
-        basePkg.manifest.name = entry.name
-        basePkg.manifest.category = "社区下载 · HuggingFace"
-        basePkg.manifest.description = "HuggingFace 社区仓库 \(entry.repoID) · 已自动绑定官方 STL 3D 数字孪生与实时关节控制"
-        basePkg.source = .file
-        basePkg.revision = "hf-\(ProfilePackage.makeRevision())"
-        return basePkg
     }
 
     // MARK: - Zero-API-Limit Multi-Mirror Mesh Downloading & Resolution
@@ -625,6 +580,9 @@ public final class RobotModelHub: ObservableObject {
             if !urdfDir.isEmpty { baseCandidates.append(normalizeRelPath("\(urdfDir)/\(subPath)")) }
             if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/meshes/\(rawBase)")) }
         } else {
+            if cleanRaw.hasPrefix("meshes/") && pkgRoot != urdfDir {
+                baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(cleanRaw)"))
+            }
             if !urdfDir.isEmpty { baseCandidates.append(normalizeRelPath("\(urdfDir)/\(cleanRaw)")) }
             if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(cleanRaw)")) }
             if !urdfDir.isEmpty {
@@ -667,7 +625,7 @@ public final class RobotModelHub: ObservableObject {
         branch: String,
         candidateListByKey: [String: [String]]
     ) async -> [String: Data] {
-        let items = Array(candidateListByKey.prefix(36))
+        let items = Array(candidateListByKey.prefix(96))
         guard !items.isEmpty else { return [:] }
 
         var results: [String: Data] = [:]
@@ -684,7 +642,9 @@ public final class RobotModelHub: ObservableObject {
                             guard let url = URL(string: urlStr) else { continue }
                             var req = URLRequest(url: url)
                             req.timeoutInterval = 8
-                            if let (data, resp) = try? await session.data(for: req),
+                            if let (file, resp) = try? await session.download(for: req),
+                               let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maxTotalBytes,
+                               let data = try? Data(contentsOf: file, options: .mappedIfSafe),
                                let http = resp as? HTTPURLResponse,
                                (200..<300).contains(http.statusCode),
                                Self.isLikelyMeshData(data, path: candPath) {
@@ -699,8 +659,8 @@ public final class RobotModelHub: ObservableObject {
 
             for await (origKey, resolvedName, data) in group {
                 completed += 1
-                if let data, let resolvedName, totalBytes + data.count <= maxTotalBytes {
-                    results[resolvedName] = data
+                if let data, totalBytes + data.count <= maxTotalBytes {
+                    results[origKey] = data
                     totalBytes += data.count
                 }
                 let progress = 0.25 + 0.68 * (Double(completed) / Double(items.count))
@@ -714,7 +674,7 @@ public final class RobotModelHub: ObservableObject {
     }
 
     private nonisolated static func isLikelyMeshData(_ data: Data, path: String) -> Bool {
-        guard data.count >= 64 else { return false }
+        guard !data.isEmpty else { return false }
         let prefixBytes = data.prefix(64)
         if let head = String(data: prefixBytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
             if head.hasPrefix("<!doctype") || head.hasPrefix("<html") || head.hasPrefix("<?xml") || head.hasPrefix("{") {
@@ -739,7 +699,7 @@ public final class RobotModelHub: ObservableObject {
     }
 
     private func downloadDirectURLMeshesConcurrently(entryID: String, meshURLMap: [String: String]) async -> [String: Data] {
-        let pairs = Array(meshURLMap.prefix(36))
+        let pairs = Array(meshURLMap.prefix(96))
         guard !pairs.isEmpty else { return [:] }
 
         var results: [String: Data] = [:]
@@ -753,7 +713,9 @@ public final class RobotModelHub: ObservableObject {
                     guard let url = URL(string: urlStr) else { return (assetKey, nil) }
                     var req = URLRequest(url: url)
                     req.timeoutInterval = 9
-                    if let (data, resp) = try? await session.data(for: req),
+                    if let (file, resp) = try? await session.download(for: req),
+                               let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maxTotalBytes,
+                               let data = try? Data(contentsOf: file, options: .mappedIfSafe),
                        let http = resp as? HTTPURLResponse,
                        (200..<300).contains(http.statusCode),
                        Self.isLikelyMeshData(data, path: assetKey) {
@@ -779,7 +741,7 @@ public final class RobotModelHub: ObservableObject {
         return results
     }
 
-    public nonisolated func resolveMeshPaths(needed: [String], urdfDir: String, repoPaths: [String]) -> [String: String] {
+    public nonisolated func resolveMeshPaths(needed: [String], urdfDir: String, repoPaths: [String], preservePaths: Bool = false) -> [String: String] {
         let supportedExts: Set<String> = ["stl", "obj"]
         let meshRepoPaths = repoPaths.filter { p in
             supportedExts.contains((p as NSString).pathExtension.lowercased())
@@ -811,22 +773,22 @@ public final class RobotModelHub: ObservableObject {
             if !urdfDir.isEmpty {
                 let rel = normalizeRelPath(urdfDir + "/" + cleaned)
                 if let hit = byLowerPath[rel.lowercased()] {
-                    out[(hit as NSString).lastPathComponent] = hit
+                    out[preservePaths ? raw : (hit as NSString).lastPathComponent] = hit
                     continue
                 }
             }
             if let hit = meshRepoPaths.first(where: { $0.lowercased().hasSuffix(cleaned.lowercased()) }) {
-                out[(hit as NSString).lastPathComponent] = hit
+                out[preservePaths ? raw : (hit as NSString).lastPathComponent] = hit
                 continue
             }
-            if let candidates = byLowerBase[lowerBase], !candidates.isEmpty {
+            if let candidates = byLowerBase[lowerBase], !candidates.isEmpty, !preservePaths || candidates.count == 1 {
                 let best = pickClosestPath(candidates: candidates, near: urdfDir)
-                out[(best as NSString).lastPathComponent] = best
+                out[preservePaths ? raw : (best as NSString).lastPathComponent] = best
                 continue
             }
-            if let candidates = byLowerStem[lowerStem], !candidates.isEmpty {
+            if let candidates = byLowerStem[lowerStem], !candidates.isEmpty, !preservePaths || candidates.count == 1 {
                 let best = pickClosestPath(candidates: candidates, near: urdfDir)
-                out[(best as NSString).lastPathComponent] = best
+                out[preservePaths ? raw : (best as NSString).lastPathComponent] = best
             }
         }
         return out
