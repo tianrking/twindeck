@@ -138,4 +138,64 @@ final class RobotHubAndOBJTests: XCTestCase {
         XCTAssertEqual(pkg.assets?.count, 8)
         XCTAssertGreaterThanOrEqual(sceneRig.jointNodes.count, 7)
     }
+
+    func testColladaTransformsScaleAndMeshValidation() throws {
+        let xml = """
+        <COLLADA><asset><unit meter="0.001"/><up_axis>Y_UP</up_axis></asset>
+        <library_geometries><geometry id="g"><mesh>
+        <source id="xyz"><float_array>0 0 0 1000 0 0 1000 1000 0 0 1000 0</float_array>
+        <technique_common><accessor stride="3"/></technique_common></source>
+        <vertices id="v"><input semantic="POSITION" source="#xyz"/></vertices>
+        <polylist count="1"><input semantic="VERTEX" source="#v" offset="1"/>
+        <vcount>4</vcount><p>0 0 0 1 0 2 0 3</p></polylist></mesh></geometry></library_geometries>
+        <library_visual_scenes><visual_scene><node><translate>1000 0 0</translate>
+        <node><matrix>1 0 0 0 0 1 0 0 0 0 1 2000 0 0 0 1</matrix>
+        <instance_geometry url="#g"/></node></node></visual_scene></library_visual_scenes></COLLADA>
+        """
+        let data = Data(xml.utf8)
+        let (points, normals) = try XCTUnwrap(ColladaMesh.triangles(data))
+        XCTAssertEqual(points.count, 6)
+        XCTAssertEqual(points[2], SIMD3<Float>(2, -2, 1))
+        XCTAssertEqual(normals[0], SIMD3<Float>(0, -1, 0))
+        let mesh = try XCTUnwrap(STLMeshLoader.shared.load(data: data, cacheKey: "part.DAE"))
+        XCTAssertEqual(mesh.geometry?.elements.first?.primitiveCount, 2)
+        for bad in ["999999999999999999999", "-1", "4"] {
+            let corrupt = xml.replacingOccurrences(of: "0 3</p>", with: "0 \(bad)</p>")
+            XCTAssertNil(STLMeshLoader.shared.load(data: Data(corrupt.utf8), cacheKey: "part.DAE"))
+        }
+    }
+
+    func testPassiveWheelAndAnchoredBaseDoNotExposeSentinelLimits() throws {
+        let rig = try URDFParser.parse(xmlString: """
+        <robot name="rover"><link name="world"/><link name="base"/><link name="tire"/>
+        <joint type="floating" name="root"><parent link="world"/><child link="base"/>
+        <limit lower="-1000000" upper="1000000"/></joint>
+        <joint type="revolute" name="wheel_L_Joint"><parent link="base"/><child link="tire"/>
+        <limit lower="-1000000" upper="1000000"/></joint></robot>
+        """)
+        XCTAssertTrue(rig.autoJointAxisSpecs().isEmpty)
+        XCTAssertEqual(rig.links.count, 3)
+    }
+
+    @MainActor
+    func testLiveKinovaAndCrazyflieVisualGeometry() async throws {
+        let hub = RobotModelHub.shared
+        let entries = hub.featuredEntries + HubFeaturedCatalog.loadRobotDescriptionsRegistry()
+        for (id, count) in [("rd-cf2", 1), ("kinova-gen3-7dof", 8)] {
+            let entry = try XCTUnwrap(entries.first { $0.id == id })
+            let pkg = try await hub.downloadFromGitHub(entry)
+            try ManifestValidator.validate(pkg.manifest)
+            let rig = try XCTUnwrap(pkg.resolvedCustomRig())
+            let scene = Robot3DSceneRig(modelType: .custom, customRig: rig,
+                                        assets: pkg.assets ?? [:], rigSignature: pkg.rigSignature)
+            XCTAssertTrue(scene.missingMeshNames.isEmpty)
+            XCTAssertEqual(scene.loadedMeshCount, count)
+            XCTAssertEqual(pkg.assets?.count, count)
+            if id == "rd-cf2" {
+                XCTAssertTrue(ColladaMesh.hasHeader(try XCTUnwrap(pkg.assets?.values.first)))
+            } else {
+                XCTAssertEqual(rig.autoJointAxisSpecs().count, 7)
+            }
+        }
+    }
 }

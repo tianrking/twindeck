@@ -92,10 +92,10 @@ public struct HubRobotEntry: Codable, Identifiable, Equatable, Hashable, Sendabl
         if L10n.isChinese { return summary }
         if repoType == .github {
             let pathText = urdfPath.map { " · \($0)" } ?? ""
-            return "Verified open-source URDF + STL/OBJ robot (\(repoID)\(pathText)). Ready for offline 3D digital twin & BLE control."
+            return "Open-source URDF robot (\(repoID)\(pathText)). Download to validate the geometry for offline use."
         }
         if repoType == .hfModel || repoType == .hfDataset {
-            return "HuggingFace \(repoType == .hfDataset ? "embodied dataset" : "robotics model") (\(repoID)) requires URDF and STL/OBJ geometry."
+            return "HuggingFace \(repoType == .hfDataset ? "embodied dataset" : "robotics model") (\(repoID)) requires URDF and STL/OBJ/DAE geometry."
         }
         return summary
     }
@@ -425,7 +425,7 @@ public enum HubFeaturedCatalog {
                 repoType: .github,
                 repoID: "Kinovarobotics/ros_kortex",
                 branch: "noetic-devel",
-                urdfPath: "kortex_description/arms/gen3/7dof/urdf/GEN3_URDF_V12.urdf",
+                urdfPath: "kortex_description/arms/gen3/7dof/urdf/GEN3-7DOF-NOVISION_FOR_URDF_ARM_V12.urdf",
                 dofHint: "7-DOF 冗余臂",
                 estimatedSizeMB: 4.6,
                 tags: ["kinova", "gen3", "7dof", "arm"]

@@ -46,7 +46,7 @@ public enum HubSearchProvider: String, CaseIterable, Identifiable {
 /// 1. 20 verified one-tap downloadable curated robots + NVIDIA Isaac / PhysicalAI zone + 102-robot `robot-descriptions` official URDF registry;
 /// 2. Zero-API-rate-limit multi-mirror CDN download (jsDelivr CDN -> GitHub Raw -> mirror failover);
 /// 3. Live online search across thousands of HuggingFace Hub (auto-failover huggingface.co <-> hf-mirror.com) and GitHub URDF repos;
-/// 4. Automatic URDF parsing + `package://` & `.dae->.stl/.obj` mesh resolution + parallel STL/OBJ downloading;
+/// 4. Automatic URDF parsing + `package://` & `.dae->.stl/.obj` mesh resolution + parallel STL/OBJ/DAE downloading;
 /// 5. Persistent offline cache + custom user GitHub/HuggingFace/URL/JSON-index sources.
 @MainActor
 public final class RobotModelHub: ObservableObject {
@@ -314,7 +314,7 @@ public final class RobotModelHub: ObservableObject {
             name: (name?.isEmpty == false ? name! : cleanRepo),
             organization: "自定义 GitHub 仓库",
             category: inferCategory(from: cleanRepo, tags: []),
-            summary: urdfPath?.isEmpty == false ? "指定 URDF: \(urdfPath!)" : "自动扫描仓库内 URDF 与 STL/OBJ 网格并离线下载",
+            summary: urdfPath?.isEmpty == false ? "指定 URDF: \(urdfPath!)" : "自动扫描仓库内 URDF 与 STL/OBJ/DAE 网格并离线下载",
             sourceKind: .customURL,
             repoType: .github,
             repoID: cleanRepo,
@@ -452,7 +452,7 @@ public final class RobotModelHub: ObservableObject {
         return buildControllablePackage(entry: entry, urdfXML: xml, rig: rig, assets: assets)
     }
 
-    /// Downloads URDF + STL/OBJ directly via jsDelivr CDN / GitHub Raw mirrors WITHOUT requiring rate-limited `api.github.com`
+    /// Downloads URDF + STL/OBJ/DAE directly via jsDelivr CDN / GitHub Raw mirrors WITHOUT requiring rate-limited `api.github.com`
     /// whenever `entry.urdfPath` is known. Only calls `api.github.com` tree API when `urdfPath` must be auto-discovered.
     public func downloadFromGitHub(_ entry: HubRobotEntry) async throws -> ProfilePackage {
         let resolvedURDFPath: String
@@ -514,7 +514,7 @@ public final class RobotModelHub: ObservableObject {
             }
         }
 
-        // 1. If the HuggingFace repo directly hosts a .urdf file, download URDF + STL/OBJ straight from HuggingFace/mirror!
+        // 1. If the HuggingFace repo directly hosts a .urdf file, download URDF + STL/OBJ/DAE straight from HuggingFace/mirror!
         if let urdfPath = entry.urdfPath ?? pickBestURDFPath(from: hfPaths) {
             downloadStates[entry.id] = .downloading(progress: 0.28, stage: "下载 HuggingFace URDF…")
             let resolvePrefix = (entry.repoType == .hfDataset)
@@ -575,7 +575,15 @@ public final class RobotModelHub: ObservableObject {
             let afterPkg = String(cleanRaw.dropFirst("package://".count))
             let parts = afterPkg.split(separator: "/", maxSplits: 1).map(String.init)
             let subPath = parts.count > 1 ? parts[1] : afterPkg
-            if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(subPath)")) }
+            if let pkg = parts.first, let i = pkgRoot.split(separator: "/").lastIndex(of: Substring(pkg)) {
+                let parent = pkgRoot.split(separator: "/").prefix(i).joined(separator: "/")
+                baseCandidates.append(normalizeRelPath(parent.isEmpty ? afterPkg : "\(parent)/\(afterPkg)"))
+            }
+            if pkgRoot.isEmpty || subPath.hasPrefix(pkgRoot + "/") {
+                baseCandidates.append(normalizeRelPath(subPath))
+            } else {
+                baseCandidates.append(normalizeRelPath("\(pkgRoot)/\(subPath)"))
+            }
             baseCandidates.append(normalizeRelPath(afterPkg))
             if !urdfDir.isEmpty { baseCandidates.append(normalizeRelPath("\(urdfDir)/\(subPath)")) }
             if !pkgRoot.isEmpty { baseCandidates.append(normalizeRelPath("\(pkgRoot)/meshes/\(rawBase)")) }
@@ -604,6 +612,7 @@ public final class RobotModelHub: ObservableObject {
             let ext = ns.pathExtension
             let stem = ns.deletingPathExtension
             if ext.lowercased() == "dae" {
+                add(cand)
                 add("\(stem).stl")
                 add("\(stem).STL")
                 add("\(stem).obj")
@@ -675,6 +684,7 @@ public final class RobotModelHub: ObservableObject {
 
     private nonisolated static func isLikelyMeshData(_ data: Data, path: String) -> Bool {
         guard !data.isEmpty else { return false }
+        if path.lowercased().hasSuffix(".dae"), ColladaMesh.hasHeader(data) { return true }
         let prefixBytes = data.prefix(64)
         if let head = String(data: prefixBytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
             if head.hasPrefix("<!doctype") || head.hasPrefix("<html") || head.hasPrefix("<?xml") || head.hasPrefix("{") {
@@ -742,7 +752,7 @@ public final class RobotModelHub: ObservableObject {
     }
 
     public nonisolated func resolveMeshPaths(needed: [String], urdfDir: String, repoPaths: [String], preservePaths: Bool = false) -> [String: String] {
-        let supportedExts: Set<String> = ["stl", "obj"]
+        let supportedExts: Set<String> = ["stl", "obj", "dae"]
         let meshRepoPaths = repoPaths.filter { p in
             supportedExts.contains((p as NSString).pathExtension.lowercased())
         }

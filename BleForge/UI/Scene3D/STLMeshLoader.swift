@@ -52,7 +52,7 @@ public final class STLMeshLoader {
         return SCNNode(geometry: geometry)
     }
 
-    /// Loads an arbitrary binary or ASCII STL mesh directly from in-memory Data (hot-loaded via `.tdpkg`/`.blepkg` assets).
+    /// Loads an STL, OBJ or static COLLADA mesh directly from in-memory Data (hot-loaded via `.tdpkg`/`.blepkg` assets).
     public func load(
         data: Data,
         cacheKey: String,
@@ -69,7 +69,10 @@ public final class STLMeshLoader {
             geometry = cached.copy() as? SCNGeometry ?? cached
         } else {
             let parsed: SCNGeometry?
-            if cacheKey.lowercased().hasSuffix(".obj") {
+            if cacheKey.lowercased().hasSuffix(".dae"), ColladaMesh.hasHeader(data) {
+                guard let (positions, normals) = ColladaMesh.triangles(data) else { return nil }
+                parsed = Self.triangleGeometry(positions, normals, normalizeToExtent: normalizeToExtent)
+            } else if cacheKey.lowercased().hasSuffix(".obj") {
                 parsed = Self.parseOBJGeometry(from: data, normalizeToExtent: normalizeToExtent)
             } else {
                 parsed = Self.parseSTLGeometry(from: data, normalizeToExtent: normalizeToExtent)
@@ -93,6 +96,11 @@ public final class STLMeshLoader {
             return nil
         }
 
+        return triangleGeometry(positions, normals, normalizeToExtent: normalizeToExtent)
+    }
+
+    private static func triangleGeometry(_ positions: [SIMD3<Float>], _ normals: [SIMD3<Float>],
+                                         normalizeToExtent: Float?) -> SCNGeometry? {
         var finalPositions = positions
         if let targetExtent = normalizeToExtent, targetExtent > 0, targetExtent.isFinite {
             var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)

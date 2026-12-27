@@ -629,7 +629,10 @@ public enum URDFParser {
                 }
 
             case "limit":
-                if var j = currentJoint, j.type != .continuous {
+                // Floating bases are anchored. Passive wheels and rotors often use
+                // sentinel limits of ±1e6 rad which are not teachable ranges.
+                if var j = currentJoint, j.isMovable, j.type != .continuous,
+                   j.role != .wheel, j.role != .rotor {
                     let lo = attrs["lower"].flatMap(Double.init)
                     let hi = attrs["upper"].flatMap(Double.init)
                     if j.type == .prismatic {
