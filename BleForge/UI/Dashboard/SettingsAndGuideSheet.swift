@@ -210,7 +210,7 @@ public struct SettingsAndGuideSheet: View {
                     LabeledContent("脚本沙盒", value: "Lua 5.4 / JS 仅限本地纯数据编解码")
                     LabeledContent("网络边界", value: "仅连接用户主动配置的局域网/中继/模型源")
                     LabeledContent("隐私保护", value: "零数据上报、零账号强制登录")
-                    Text("TwinDeck 严格遵循本地开发者工具规范：Lua 沙盒已禁用 os/io/loadfile/dofile 并启用指令上限保护，社区模型仅下载纯几何 URDF/STL/OBJ 资产并由本地安全协议脚本驱动。")
+                    Text("TwinDeck 严格遵循本地开发者工具规范：Lua 沙盒已禁用 os/io/loadfile/dofile 并启用指令上限保护，社区模型仅下载纯几何 URDF/STL/OBJ/DAE 资产并由本地安全协议脚本驱动。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -288,8 +288,8 @@ public struct SettingsAndGuideSheet: View {
     }
 
     private static var appVersionString: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
         return "\(short) (\(build))"
     }
 

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Platform-iOS%2017%2B%20%7C%20iPadOS-0EA5E9?style=flat-square&logo=apple" alt="iOS 17+" />
   <img src="https://img.shields.io/badge/Swift-5.10%20%7C%20SwiftUI%20%7C%20SceneKit-F05138?style=flat-square&logo=swift" alt="Swift 5.10" />
   <img src="https://img.shields.io/badge/Sandbox-Lua%205.4.7%20%2B%20JS-6366F1?style=flat-square&logo=lua" alt="Lua 5.4 + JS" />
-  <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ-84CC16?style=flat-square" alt="URDF STL OBJ" />
+  <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ%20%2B%20DAE-84CC16?style=flat-square" alt="URDF STL OBJ DAE" />
   <img src="https://img.shields.io/badge/CLI-Go%20Zero--Deps-00ADD8?style=flat-square&logo=go" alt="Go CLI" />
   <img src="https://img.shields.io/badge/i18n-8%20Languages-10B981?style=flat-square" alt="8 Languages" />
   <img src="https://img.shields.io/badge/License-%E4%BB%85%E9%99%90%E9%9D%9E%E5%95%86%E4%B8%9A%E8%87%AA%E7%94%A8-orange?style=flat-square" alt="仅限非商业自用许可" />
@@ -30,7 +30,7 @@
 
 **TwinDeck（孪控台）**（Bundle ID: `eu.w0x7ce.twindeck`）将 iOS 硬件上位机彻底解耦为 **「原生 3D 渲染与蓝牙内核 + 可热加载配置包」**：
 
-- 把声明式 UI 清单（`manifest.json`）、协议编解码脚本（**Lua 5.4** 或 **JavaScript**）以及**任意机械结构的 `robot.urdf` + `.stl`/`.obj` 3D 网格**放进你的固件代码仓库；
+- 把声明式 UI 清单（`manifest.json`）、协议编解码脚本（**Lua 5.4** 或 **JavaScript**）以及**任意机械结构的 `robot.urdf` + `.stl`/`.obj`/`.dae` 3D 网格**放进你的固件代码仓库；
 - PC 端运行 `twindeck watch ./my_robot`，保存瞬间自动热推送到 iPhone，**不断开蓝牙连接**即刻刷新界面、协议与 3D 机械模型；
 - 同时通过内置 **双向 WebSocket BLE 透传网关**（`twindeck bridge`），让 PC 端 Python / Go / CI 自动化脚本直接借用 iPhone 收发真实蓝牙字节流，形成完整研发闭环。
 
@@ -79,9 +79,9 @@
 
 ## 核心特性一览
 
-### 1. 通用 URDF + 自定义 STL / OBJ 动态 3D 引擎与运动学
+### 1. 通用 URDF + 自定义 STL / OBJ / DAE 动态 3D 引擎与运动学
 - **任意结构免改代码热加载**：原生 ROS XML `URDFParser` 与声明式 `customRig` JSON，完整支持 `revolute`、`continuous`、`prismatic`（直线平移）与 `fixed` 关节，以及 `rotor`、`wheel`、`tilt_pod`、`vehicle` 角色标签。
-- **双格式 3D 网格解析**：内置零依赖二进制/ASCII **`.stl`** 与 Wavefront **`.obj`** 解析器，自动重算几何法线、双面 PBR 材质、360° 无阴影工作室照明、自动接地与全景取景。
+- **3D 网格解析**：内置零依赖二进制/ASCII **`.stl`**、Wavefront **`.obj`** 与静态 COLLADA **`.dae`** 解析器，自动重算几何法线、双面 PBR 材质、360° 无阴影工作室照明、自动接地与全景取景。
 - **全形态运动学**：
   - 机械臂与任意串联 URDF 支链支持 **通用世界空间 CCD 逆运动学（IK）**（单轴锁定 🔒 绝对不动）；
   - 四足机器狗 12 轴解析腿部 IK（身高/俯仰联动）、人形机器人双腿闭链蹲起运动学；
@@ -115,7 +115,7 @@
 
 ---
 
-## 支持的 3D 网格格式（STL / OBJ / URDF）与 Lua 5.4.7 示例
+## 支持的 3D 网格格式（STL / OBJ / DAE / URDF）与 Lua 5.4.7 示例
 
 ### 3D 网格与运动学格式规范（`STLMeshLoader` + `URDFParser`）
 | 格式 | 支持程度 | 关键说明 |
@@ -124,7 +124,8 @@
 | **ASCII `.stl`** | 完整支持 | 标准 UTF-8 `solid ... vertex x y z ... endsolid`，非二进制头时自动回退解析。 |
 | **Wavefront `.obj`** | 完整支持 | 解析 `v` 顶点与 `f` 面片（三角形/四边形/凸多边形自动三角化，兼容 `v/vt/vn` 与负索引）；颜色通过 URDF `<material>` 或 `customRig` 配置（不加载 `.mtl`）。 |
 | **ROS `robot.urdf` 与 `customRig` JSON** | 完整支持 | 支持 `revolute`/`continuous`/`prismatic`/`fixed` 关节及 `<box>`/`<cylinder>`/`<sphere>`；单位推荐**米**（Z-up，`rpy` 为弧度），自动重算干净法线 + 双面 PBR 渲染。 |
-| **`.dae` / `.usd` / `.glb` / `.fbx`** | 需先转换 | 请用 Blender / MeshLab 转为 Binary `.stl` 或 `.obj`（`twindeck watch`/`pack` 自动打包根目录与 `meshes/` 下的 `*.urdf`、`*.stl`、`*.obj`）。 |
+| **COLLADA `.dae`** | 静态网格 | 支持三角形、凸多边形 `polylist`、单位、向上轴及嵌套节点变换。材质取自 URDF。不加载外部纹理、骨骼或动画。 |
+| **`.usd` / `.glb` / `.fbx`** | 需先转换 | 请用 Blender / MeshLab 转为 Binary `.stl` 或 `.obj`（`twindeck watch`/`pack` 自动打包根目录的 URDF 及根目录、`meshes/` 和 `assets/` 下的 STL、OBJ、DAE）。 |
 
 ### 内嵌 Lua 5.4.7 沙盒版本与示例
 - **精确版本**：官方 **Lua 5.4.7**（`LUA_VERSION_NUM = 504`，源码位于 `ThirdParty/CLua/` 纯 C 内嵌），原生支持 **`string.pack` / `string.unpack`** 二进制结构体打包解包与 64 位位运算（`& | ~ << >> //`）。
@@ -158,7 +159,7 @@ end
 ```mermaid
 flowchart LR
   subgraph PC["PC 研发端 (Go CLI / Firmware Repo)"]
-    REPO["manifest.json + protocol.lua/js<br/>+ robot.urdf + meshes/*.stl/.obj"]
+    REPO["manifest.json + protocol.lua/js<br/>+ robot.urdf + meshes/*.stl/.obj/.dae"]
     CLI["twindeck CLI<br/>watch / push / bridge / relay / pack"]
     REPO --> CLI
   end

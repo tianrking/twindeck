@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Platform-iOS%2017%2B%20%7C%20iPadOS-0EA5E9?style=flat-square&logo=apple" alt="iOS 17+" />
   <img src="https://img.shields.io/badge/Swift-5.10%20%7C%20SwiftUI%20%7C%20SceneKit-F05138?style=flat-square&logo=swift" alt="Swift 5.10" />
   <img src="https://img.shields.io/badge/Sandbox-Lua%205.4.7%20%2B%20JS-6366F1?style=flat-square&logo=lua" alt="Lua 5.4 + JS" />
-  <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ-84CC16?style=flat-square" alt="URDF STL OBJ" />
+  <img src="https://img.shields.io/badge/3D%20Engine-URDF%20%2B%20STL%20%2B%20OBJ%20%2B%20DAE-84CC16?style=flat-square" alt="URDF STL OBJ DAE" />
   <img src="https://img.shields.io/badge/CLI-Go%20Zero--Deps-00ADD8?style=flat-square&logo=go" alt="Go CLI" />
   <img src="https://img.shields.io/badge/i18n-8%20Languages-10B981?style=flat-square" alt="8 Languages" />
   <img src="https://img.shields.io/badge/License-Non--Commercial%20Only-orange?style=flat-square" alt="Non-Commercial License" />
@@ -30,7 +30,7 @@ Building embedded hardware, robots, or PX4 vehicles shouldn't require rebuilding
 
 **TwinDeck** (`eu.w0x7ce.twindeck`) decouples your iOS hardware controller into a **native 3D SceneKit & CoreBluetooth kernel + hot-reloadable configuration packages**:
 
-- Store your declarative UI (`manifest.json`), protocol codec (**Lua 5.4** or **JavaScript**), and **any robot's `robot.urdf` + `.stl`/`.obj` meshes** right inside your firmware repository.
+- Store your declarative UI (`manifest.json`), protocol codec (**Lua 5.4** or **JavaScript**), and **any robot's `robot.urdf` + `.stl`/`.obj`/`.dae` meshes** right inside your firmware repository.
 - Run `twindeck watch ./my_robot` on your PC — every save hot-reloads UI, protocol codecs, and 3D kinematics on your iPhone in milliseconds **without dropping the BLE connection**.
 - Stream real BLE traffic bidirectionally to your PC via the built-in **WebSocket BLE Bridge** (`twindeck bridge`) for interactive terminal debugging or Python/CI hardware-in-the-loop automation.
 
@@ -79,9 +79,9 @@ Building embedded hardware, robots, or PX4 vehicles shouldn't require rebuilding
 
 ## Key Capabilities
 
-### 1. Universal Dynamic URDF + STL / OBJ 3D Engine
+### 1. Universal Dynamic URDF + STL / OBJ / DAE 3D Engine
 - **Zero-code structural hot-reload**: Native Foundation XML `URDFParser` and declarative `customRig` JSON support `revolute`, `continuous`, `prismatic` (linear translation), and `fixed` joints plus `rotor`, `wheel`, `tilt_pod`, and `vehicle` roles.
-- **Dual-format 3D mesh loader**: Zero-dependency binary/ASCII **`.stl`** and Wavefront **`.obj`** parsers with geometric normal recomputation, double-sided industrial PBR materials, shadow-free 360° studio lighting, and automatic bounding-box grounding & framing.
+- **3D mesh loader**: Zero-dependency binary/ASCII **`.stl`**, Wavefront **`.obj`** and static COLLADA **`.dae`** parsers with geometric normal recomputation, double-sided industrial PBR materials, shadow-free 360° studio lighting, and automatic bounding-box grounding & framing.
 - **Real-time kinematics**:
   - **Generic Tree CCD IK** for any serial arm or custom URDF chain (strictly honoring locked 🔒 joints);
   - **12-DOF Analytical Quadruped Leg IK** (body height & pitch linked with grounded feet) and **Humanoid Closed-Chain Squat Kinematics**;
@@ -93,8 +93,8 @@ Building embedded hardware, robots, or PX4 vehicles shouldn't require rebuilding
   - **PX4 Classic Vehicles (7)**: Multicopter, Fixed-Wing, VTOL, Helicopter, Rover, USV Boat, BlueROV2 UUV (with authentic MAVLink v2 `0xFD` + X.25 CRC16 Lua script);
   - **Dynamic URDF Showcases (2)**: 18-DOF ROS URDF Hexapod Spider & Mobile Manipulator (Husky STL + 4-DOF IK Arm + Prismatic Gripper);
   - **Generic Hardware (3)**: Robot Chassis, Sensor Hub (JS), Generic UART.
-- **Offline-Map-Style Online Hub** (zero-rate-limit multi-mirror CDN failover across `jsDelivr`, `GitHub Raw`, `huggingface.co`, and `hf-mirror.com`):
-  - **Featured Direct (20)**: LeRobot SO-101 / SO-100, AgileX Piper, Booster T1, Unitree H1/B2/B2-W/Go2-W/A1/Go1/Aliengo/Laikago, Kinova Gen3 6/7-DOF, Google DeepMind Barkour, ANYmal C, NVIDIA DD100;
+- **Offline-Map-Style Online Hub** (multi-mirror CDN failover across `jsDelivr`, `GitHub Raw`, `huggingface.co`, and `hf-mirror.com`):
+  - **Featured direct sources**: LeRobot SO-101 / SO-100, AgileX Piper, Booster T1, Unitree H1/B2/B2-W/Go2-W/A1/Go1/Aliengo/Laikago, Kinova Gen3 6/7-DOF, Google DeepMind Barkour, ANYmal C, NVIDIA DD100;
   - **NVIDIA Isaac / PhysicalAI Zone (36)**: `nvidia/PhysicalAI-Robotics-*`, `nvidia/GR00T-N1.6/N1.7`, and Isaac Lab benchmark URDF twins;
   - **100+ Official URDF Registry (102)**: Extracted from `robot-descriptions` with pinned commit SHAs (ABB YuMi, KUKA iiwa7/14, Baxter, Atlas, Agility Cassie, Fourier GR-1/N1, TALOS, TIAGo, Fetch, PR2, Stretch, Ability/LEAP/Aero Hands, Crazyflie 2.0, Skydio X2, and more);
   - **Live HuggingFace & GitHub Search + Custom Sources**: Add any custom GitHub repo, HuggingFace model/dataset, direct `.urdf`/`.tdpkg` URL, or team JSON catalog feed.
@@ -124,7 +124,8 @@ Building embedded hardware, robots, or PX4 vehicles shouldn't require rebuilding
 | **ASCII `.stl`** | Full | Standard UTF-8 `solid ... vertex x y z ... endsolid` automatic fallback. |
 | **Wavefront `.obj`** | Full | Parses `v` & `f` (triangles, quads, convex n-gons; `v/vt/vn` & negative indices). Colors set via URDF `<material>` / `customRig` (`.mtl` ignored). |
 | **ROS `robot.urdf` & `customRig` JSON** | Full | `revolute`, `continuous`, `prismatic`, `fixed` joints + `<box>`, `<cylinder>`, `<sphere>`. Units in **meters** (Z-up, `rpy` in radians); auto geometric normal recomputation + double-sided PBR. |
-| **`.dae` / `.usd` / `.glb` / `.fbx`** | Convert first | Export to Binary `.stl` or `.obj` in Blender/MeshLab (`twindeck watch`/`pack` auto-bundles `*.urdf`, `*.stl`, and `*.obj` from root & `meshes/`). |
+| **COLLADA `.dae`** | Static meshes | Triangles, convex `polylist`, units, up axis and nested node transforms. Uses URDF materials. No external textures, skinning or animation. |
+| **`.usd` / `.glb` / `.fbx`** | Convert first | Export to Binary `.stl` or `.obj` in Blender/MeshLab (`twindeck watch`/`pack` auto-bundles `*.urdf`, `*.stl`, `*.obj` and `*.dae` from the project root and nested `meshes/` or `assets/` directories). |
 
 ### Embedded Lua 5.4.7 Runtime & Examples
 - **Exact Version**: Official **Lua 5.4.7** (`LUA_VERSION_NUM = 504`, C runtime embedded in `ThirdParty/CLua/`) with full `string.pack` / `string.unpack` binary struct support and 64-bit bitwise operators (`& | ~ << >> //`).
@@ -158,7 +159,7 @@ end
 ```mermaid
 flowchart LR
   subgraph PC["PC Engineering Side (Go CLI / Firmware Repo)"]
-    REPO["manifest.json + protocol.lua/js<br/>+ robot.urdf + meshes/*.stl/.obj"]
+    REPO["manifest.json + protocol.lua/js<br/>+ robot.urdf + meshes/*.stl/.obj/.dae"]
     CLI["twindeck CLI<br/>watch / push / bridge / relay / pack"]
     REPO --> CLI
   end

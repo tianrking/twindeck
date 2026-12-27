@@ -1,6 +1,6 @@
-# TwinDeck Configuration, 3D Mesh (STL / OBJ / URDF) & Lua 5.4.7 Protocol Specification (v1)
+# TwinDeck Configuration, 3D Mesh (STL / OBJ / DAE / URDF) & Lua 5.4.7 Protocol Specification (v1)
 
-TwinDeck (`eu.w0x7ce.twindeck`) uses a **Declarative UI Manifest (JSON) + Sandboxed Codec Script (Lua 5.4.7 / JavaScript) + Dynamic 3D Kinematics (URDF / customRig + STL / OBJ)** architecture so you can control and debug any BLE hardware or robot without recompiling the iOS app.
+TwinDeck (`eu.w0x7ce.twindeck`) uses a **Declarative UI Manifest (JSON) + Sandboxed Codec Script (Lua 5.4.7 / JavaScript) + Dynamic 3D Kinematics (URDF / customRig + STL / OBJ / DAE)** architecture so you can control and debug any BLE hardware or robot without recompiling the iOS app.
 
 ---
 
@@ -13,7 +13,7 @@ my-robot-panel/
 ├── manifest.json          # Required: device filter, GATT aliases, UI pages & widgets
 ├── protocol.lua           # Optional (or protocol.js): BLE packet encode/decode script
 ├── robot.urdf             # Optional (or any *.urdf): standard ROS URDF kinematic tree
-└── meshes/                # Optional: Binary STL, ASCII STL, or Wavefront OBJ meshes
+└── meshes/                # Optional: Binary STL, ASCII STL, Wavefront OBJ, or static COLLADA meshes
     ├── base_link.stl
     └── arm_link1.obj
 ```
@@ -38,7 +38,7 @@ Single-file portable bundle format **`.tdpkg`** (legacy `.blepkg` also supported
 
 ---
 
-## 2. Supported 3D Mesh Formats (STL / OBJ) & Dynamic URDF Specification
+## 2. Supported 3D Mesh Formats (STL / OBJ / DAE) & Dynamic URDF Specification
 
 TwinDeck's native `STLMeshLoader` and `URDFParser` have **zero external dependencies** and parse meshes directly from in-memory bundle `assets` (or built-in official STLs).
 
@@ -50,7 +50,8 @@ TwinDeck's native `STLMeshLoader` and `URDFParser` have **zero external dependen
 | **ASCII STL** | `.stl` | Full | UTF-8 `solid ... facet normal ... vertex x y z ... endsolid`. Automatically falls back to ASCII parsing when Binary header check does not match. |
 | **Wavefront OBJ** | `.obj` | Full | Parses `v x y z` vertices and `f` faces (triangles, quads, convex n-gons via fan triangulation; supports positive/negative indices and `v/vt/vn` syntax). External `.mtl` texture maps are not loaded — set colors in URDF `<material>` or `customRig`. |
 | **URDF Geometric Primitives** | XML / JSON | Full | `<box size="x y z"/>`, `<cylinder radius="r" length="l"/>` (auto-aligned from URDF Z-axis to SceneKit Y-axis), `<sphere radius="r"/>`. |
-| **COLLADA / USD / glTF / FBX** | `.dae`, `.usd`, `.glb`, `.fbx` | Not Supported | Convert to **Binary `.stl`** or **`.obj`** in Blender / MeshLab / `assimp`. (The Online Model Hub automatically tries sibling `.stl`/`.obj` meshes when an upstream URDF references `.dae`.) |
+| **COLLADA** | `.dae` | Static | Triangles, convex polylist, nested transforms, units and up axis. Use URDF colors. Export animated or skinned assets to a static mesh first. |
+| **USD / glTF / FBX** | `.usd`, `.glb`, `.fbx` | Unsupported | Convert to binary STL or OBJ before packaging. |
 
 ### 2.2 Rendering, Units, Coordinates & Asset Path Resolution
 
@@ -65,7 +66,7 @@ TwinDeck's native `STLMeshLoader` and `URDFParser` have **zero external dependen
   3. Stem without extension in `package.assets` (e.g. `base_plate`)
   4. Built-in 66 bundled official robot STLs inside the app
   5. Fallback chamfered indicator box if missing
-- **CLI Auto-Packaging**: `twindeck watch`, `push`, and `pack` automatically pick up `robot.urdf` (or the first `*.urdf` in the folder) and all `.stl` / `.obj` files in both the project root and `meshes/` subdirectory.
+- **CLI Auto-Packaging**: `twindeck watch`, `push`, and `pack` automatically pick up `robot.urdf` (or the first `*.urdf` in the folder) and all `.stl` / `.obj` / `.dae` files in the project root and recursively under `meshes/` and `assets/`.
 - **Performance Tip**: Keep total robot mesh complexity under ~50,000 triangles (decimate high-poly CAD meshes in Blender/MeshLab) for instant LAN/BLE hot-reload and silky 60fps IK on mobile.
 
 ### 2.3 Dynamic Kinematics (`robot.urdf` or `manifest.customRig`)

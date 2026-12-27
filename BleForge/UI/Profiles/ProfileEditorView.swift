@@ -125,7 +125,7 @@ public struct ProfileEditorView: View {
         let jointSpecs = originalPackage.effectiveJointSpecs()
 
         return List {
-            Section(L10n.bi("模型资产与网格 (保留真实 STL/OBJ)", "3D Mesh Assets (Real STL/OBJ)")) {
+            Section(L10n.bi("模型资产与网格 (保留真实 STL/OBJ/DAE)", "3D Mesh Assets (Real STL/OBJ/DAE)")) {
                 LabeledContent(L10n.bi("嵌入资产数", "Embedded Assets"), value: "\(assets.count)")
                 if let rig {
                     let totalMass = rig.links.reduce(0.0) { $0 + ($1.inertial?.mass ?? 0) }
@@ -193,7 +193,7 @@ public struct ProfileEditorView: View {
                 }
             }
 
-            // Preserve downloaded STL/OBJ assets & customRig when editing!
+            // Preserve downloaded STL/OBJ/DAE assets & customRig when editing!
             let updated = ProfilePackage(
                 formatVersion: originalPackage.formatVersion,
                 manifest: manifest,

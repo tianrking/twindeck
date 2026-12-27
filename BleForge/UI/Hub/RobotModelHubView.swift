@@ -98,7 +98,7 @@ public struct RobotModelHubContentView: View {
                 }
             } else if selectedProvider == .github {
                 quickOnlineSearchChips(
-                    title: "GitHub 开源 URDF 仓库直搜（自动扫描 .urdf + .stl/.obj）",
+                    title: "GitHub 开源 URDF 仓库直搜（自动扫描 .urdf + .stl/.obj/.dae）",
                     chips: ["humanoid", "quadruped", "robot arm", "hexapod", "dexterous hand", "piper", "px4"]
                 ) { q in
                     searchText = q
@@ -234,8 +234,8 @@ public struct RobotModelHubContentView: View {
                 .foregroundStyle(Color(hex: "#76B900"))
                 .padding(.top, 2)
             Text(L10n.bi(
-                "仅下载机器人描述与网格。离线仿真需要完整的 URDF 和 STL/OBJ，不支持 USD 或模型权重。",
-                "Offline simulation requires URDF and STL/OBJ geometry. USD and model weights are unsupported."
+                "仅下载机器人描述与网格。离线仿真需要完整的 URDF 和 STL/OBJ/DAE，不支持 USD 或模型权重。",
+                "Offline simulation requires URDF and STL/OBJ/DAE geometry. USD and model weights are unsupported."
             ))
                 .font(.caption2)
                 .foregroundStyle(.secondary)

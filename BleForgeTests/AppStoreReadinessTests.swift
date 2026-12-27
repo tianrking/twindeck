@@ -24,6 +24,6 @@ final class AppStoreReadinessTests: XCTestCase {
         XCTAssertNotNil(info["NSBluetoothAlwaysUsageDescription"] as? String)
         XCTAssertNotNil(info["NSLocalNetworkUsageDescription"] as? String)
         XCTAssertEqual(info["CFBundleIdentifier"] as? String, "eu.w0x7ce.twindeck")
-        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "1.2.0")
+        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "1.2.1")
     }
 }
