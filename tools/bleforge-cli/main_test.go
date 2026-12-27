@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -231,5 +233,44 @@ func TestLoadProfileDirEmbedsURDFAndBinarySTLAssets(t *testing.T) {
 	plain, _ := io.ReadAll(gr)
 	if !bytes.Contains(plain, []byte(`"urdf"`)) || !bytes.Contains(plain, []byte(`"base_plate.stl"`)) {
 		t.Fatalf("compressed payload missing urdf or stl assets")
+	}
+}
+
+func TestNestedOBJWatchAndDuplicateBasenames(t *testing.T) {
+	dir := t.TempDir()
+	for _, file := range []string{"manifest.json", "protocol.lua"} {
+		data, err := os.ReadFile(filepath.Join("../../samples/custom-urdf-robot", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sub := range []string{"meshes/left", "assets/right"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, sub, "hand.obj"), []byte(sub), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg, err := LoadProfileDir(dir, "lan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pkg.Assets["meshes/left/hand.obj"]) != "meshes/left" || string(pkg.Assets["assets/right/hand.obj"]) != "assets/right" {
+		t.Fatalf("mesh paths lost: %v", pkg.Assets)
+	}
+	before, err := ComputeDirFingerprint(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assets/right/hand.obj"), []byte("updated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ComputeDirFingerprint(dir)
+	if err != nil || before == after {
+		t.Fatalf("watch missed OBJ update: %v", err)
 	}
 }

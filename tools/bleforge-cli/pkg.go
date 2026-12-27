@@ -90,7 +90,7 @@ func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
 		return nil, fmt.Errorf("不支持的 runtime: %s（仅支持 lua / js / none）", manifest.Runtime)
 	}
 
-	// Auto-discover optional robot.urdf (or first *.urdf) and STL meshes in root & meshes/
+	// Auto-discover optional robot.urdf (or first *.urdf) and STL/OBJ meshes in root, meshes/ and assets/
 	var urdfXML string
 	if b, err := os.ReadFile(filepath.Join(dir, "robot.urdf")); err == nil {
 		urdfXML = string(b)
@@ -106,22 +106,31 @@ func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
 	}
 
 	assets := map[string][]byte{}
-	for _, searchDir := range []string{dir, filepath.Join(dir, "meshes")} {
-		entries, err := os.ReadDir(searchDir)
-		if err != nil {
+	paths, err := profileFiles(dir)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for _, path := range paths {
+		if isMesh(path) {
+			counts[strings.ToLower(filepath.Base(path))]++
+		}
+	}
+	for _, path := range paths {
+		if !isMesh(path) {
 			continue
 		}
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			ext := strings.ToLower(filepath.Ext(e.Name()))
-			if ext == ".stl" || ext == ".obj" {
-				if b, err := os.ReadFile(filepath.Join(searchDir, e.Name())); err == nil {
-					assets[e.Name()] = b
-				}
-			}
+		data, err := os.ReadFile(filepath.Join(dir, path))
+		if err != nil {
+			return nil, err
 		}
+		// Keep legacy basename keys when unambiguous. Two matching filenames
+		// in different directories must resolve to separate visual geometries.
+		key := filepath.Base(path)
+		if counts[strings.ToLower(key)] > 1 {
+			key = filepath.ToSlash(path)
+		}
+		assets[key] = data
 	}
 	if len(assets) == 0 {
 		assets = nil
@@ -266,31 +275,57 @@ func writeHexArray(sb *strings.Builder, data []byte) {
 	}
 }
 
+func isMesh(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".stl" || ext == ".obj"
+}
+
+// Use the same deterministic file set for packaging and live reload.
+func profileFiles(dir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if rel != "." && filepath.Dir(rel) == "." && rel != "meshes" && rel != "assets" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		if isMesh(rel) {
+			files = append(files, rel)
+		} else if filepath.Dir(rel) == "." {
+			switch strings.ToLower(filepath.Ext(rel)) {
+			case ".json", ".lua", ".js", ".urdf", ".xml":
+				files = append(files, rel)
+			}
+		}
+		return nil
+	})
+	return files, err
+}
+
 func ComputeDirFingerprint(dir string) (string, error) {
 	h := sha256.New()
-	for _, searchDir := range []string{dir, filepath.Join(dir, "meshes")} {
-		entries, err := os.ReadDir(searchDir)
+	files, err := profileFiles(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, path := range files {
+		data, err := os.ReadFile(filepath.Join(dir, path))
 		if err != nil {
-			if searchDir == dir {
-				return "", err
-			}
-			continue
+			return "", err
 		}
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			ext := strings.ToLower(filepath.Ext(e.Name()))
-			if ext != ".json" && ext != ".lua" && ext != ".js" && ext != ".urdf" && ext != ".xml" && ext != ".stl" {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(searchDir, e.Name()))
-			if err != nil {
-				continue
-			}
-			h.Write([]byte(searchDir + "/" + e.Name()))
-			h.Write(data)
-		}
+		fmt.Fprintf(h, "%q:%d:", filepath.ToSlash(path), len(data))
+		h.Write(data)
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
