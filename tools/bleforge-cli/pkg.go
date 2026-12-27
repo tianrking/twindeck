@@ -90,7 +90,7 @@ func LoadProfileDir(dir string, source string) (*ProfilePackage, error) {
 		return nil, fmt.Errorf("不支持的 runtime: %s（仅支持 lua / js / none）", manifest.Runtime)
 	}
 
-	// Auto-discover optional robot.urdf (or first *.urdf) and STL/OBJ meshes in root, meshes/ and assets/
+	// Auto-discover optional robot.urdf (or first *.urdf) and STL/OBJ/DAE meshes in root, meshes/ and assets/
 	var urdfXML string
 	if b, err := os.ReadFile(filepath.Join(dir, "robot.urdf")); err == nil {
 		urdfXML = string(b)
@@ -277,7 +277,7 @@ func writeHexArray(sb *strings.Builder, data []byte) {
 
 func isMesh(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".stl" || ext == ".obj"
+	return ext == ".stl" || ext == ".obj" || ext == ".dae"
 }
 
 // Use the same deterministic file set for packaging and live reload.

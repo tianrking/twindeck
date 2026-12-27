@@ -273,4 +273,15 @@ func TestNestedOBJWatchAndDuplicateBasenames(t *testing.T) {
 	if err != nil || before == after {
 		t.Fatalf("watch missed OBJ update: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "assets/right/body.DAE"), []byte("<COLLADA/>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	daeFingerprint, err := ComputeDirFingerprint(dir)
+	if err != nil || daeFingerprint == after {
+		t.Fatalf("watch missed DAE addition: %v", err)
+	}
+	pkg, err = LoadProfileDir(dir, "lan")
+	if err != nil || len(pkg.Assets["body.DAE"])+len(pkg.Assets["assets/right/body.DAE"]) == 0 {
+		t.Fatalf("package missed DAE addition: %v", err)
+	}
 }
