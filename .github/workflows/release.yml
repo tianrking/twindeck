@@ -1,0 +1,41 @@
+name: Publish TwinDeck release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Test and package the CLI
+        working-directory: tools/bleforge-cli
+        run: |
+          set -euo pipefail
+          go test ./...
+          go vet ./...
+          mkdir -p dist
+          for pair in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
+            export GOOS="${pair%/*}" GOARCH="${pair#*/}" CGO_ENABLED=0
+            binary=twindeck
+            if [[ "$GOOS" == windows ]]; then binary=twindeck.exe; fi
+            go build -trimpath -o "$binary" .
+            zip -q "dist/twindeck-${GOOS}-${GOARCH}.zip" "$binary" ../../LICENSE -j
+          done
+          cd dist
+          sha256sum *.zip > SHA256SUMS
+      - name: Publish tagged source and CLI builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "TwinDeck $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md" tools/bleforge-cli/dist/*

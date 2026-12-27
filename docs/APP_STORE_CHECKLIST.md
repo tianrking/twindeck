@@ -3,7 +3,7 @@
 ## 1. Identifiers & Signing (Pre-Configured)
 - **App Name**: `TwinDeck` (`zh-Hans`: `TwinDeck 孪控台`)
 - **Bundle ID**: `eu.w0x7ce.twindeck`
-- **Version**: `1.1.0` (`CURRENT_PROJECT_VERSION = 1`)
+- **Version**: `1.2.0` (`CURRENT_PROJECT_VERSION = 2`)
 - **Team ID**: `K27V85YAPH`
 - **Export Compliance**: `ITSAppUsesNonExemptEncryption = NO` (configured in `Info.plist`)
 - **Privacy Manifest**: `BleForge/Resources/PrivacyInfo.xcprivacy` (`CA92.1` UserDefaults, `C617.1` FileTimestamp, zero tracking, zero data collection)

@@ -1,6 +1,6 @@
 # TwinDeck v1.2.0 — Mobile ROS / MoveIt / RViz Kinematics & Direct Transports
 
-This guide covers the features implemented on branch `feat/v1.2-ros-kinematics` (branched from `main` at `be1dad2`). Both **offline iPhone/iPad 3D simulation** (no PC required) and **direct real-robot control** over BLE, Wi-Fi UDP/TCP, and ROS 2 `rosbridge_suite` WebSocket are supported.
+This guide covers the features integrated into `main` for version 1.2.0. Both **offline iPhone/iPad 3D simulation** (no PC required) and **direct real-robot control** over BLE, Wi-Fi UDP/TCP, and ROS 2 `rosbridge_suite` WebSocket are supported.
 
 ## Modules Added
 
@@ -9,7 +9,7 @@ This guide covers the features implemented on branch `feat/v1.2-ros-kinematics` 
 | **6-DOF Numerical IK** | `BleForge/Core/Kinematics/JacobianIKSolver.swift` | Pure Swift + `simd` + `Accelerate` (`vDSP_mmulD`), 6-DOF pose & 3-DOF position-only DLS/LM IK, adaptive singularity damping, exact symmetric eigendecomposition (`manipulability` `w`), strict soft limits & `isLocked` invariance, 7-DOF null-space posture optimization, arbitrary dynamic URDF/`CustomRigSpec` chains (revolute + prismatic), CCD fallback |
 | **Analytical 6-DOF IK** | `BleForge/Core/Kinematics/AnalyticalArmIK.swift` | Closed-form multi-branch solvers for UR10e/UR5e and generic spherical-wrist 6-DOF arms (Pieper's 8 branches: shoulder L/R × elbow Up/Down × wrist Flip/NoFlip), closest-branch selection & branch cycling |
 | **3D Interactive Marker Gizmo** | `BleForge/UI/Scene3D/InteractiveMarkerGizmo.swift` | RViz/MoveIt-style RGB X/Y/Z translation arrows, RGB Roll/Pitch/Yaw orientation rings, World/Local frame toggle, exact 3D camera-ray line/plane constraint math |
-| **Trajectory Planner** | `BleForge/Core/Kinematics/TrajectoryPlanner.swift` | Record/reorder/delete/jump waypoints, C² quintic polynomial & trapezoidal velocity interpolation with dwell holds, live 30 Hz `TrajectoryPlaybackController` driving 3D + hardware |
+| **Trajectory Planner** | `BleForge/Core/Kinematics/TrajectoryPlanner.swift` | Record/reorder/delete/jump waypoints, C² quintic polynomial & trapezoidal velocity interpolation with dwell holds, 60 Hz target `TrajectoryPlaybackController` driving 3D + hardware |
 | **Collision Checker** | `BleForge/Core/Kinematics/CollisionChecker.swift` | Exact segment-to-segment capsule self-collision & floor-plane collision detection, automatic URDF link primitive generation, real-time red link highlighting in SceneKit |
 | **Wi-Fi Direct Transports** | `BleForge/Core/Transport/` | `MAVLinkUDPTransport` (PX4 MAVLink v2 UDP `14550` with built-in frame parser), `RawSocketTransport` (ESP32/STM32/Jetson TCP/UDP), `ROSBridgeWebSocketTransport` (`rosbridge_suite` WS `9090` with `/joint_states` subscribe + `JointState`/`JointTrajectory`/`Twist` publish) |
 | **Workbench & Devices UI** | `Interactive3DViewportView.swift`, `Robot3DSceneBuilder.swift`, `DevicesAndChannelsView.swift`, `AppCoordinator.swift` | Bilingual EN/ZH UI controls for solver selection, Gizmo frame toggle, analytical branch cycling, 7-DOF null-space gain, trajectory panel, collision alerts, and Wi-Fi Direct connection controls |
@@ -45,7 +45,7 @@ In TwinDeck → **Devices** → **Wi-Fi Direct Hardware**:
 
 ```bash
 git fetch origin
-git checkout feat/v1.2-ros-kinematics
+git checkout main
 xcodegen generate
 xcodebuild test \
   -project BleForge.xcodeproj \
@@ -55,4 +55,4 @@ xcodebuild test \
 (cd tools/bleforge-cli && go test -v ./...)
 ```
 
-> Bundle ID `eu.w0x7ce.twindeck` and version `1.1.0` are preserved for full App Store readiness test compatibility.
+> Version `1.2.0` (build `2`) uses bundle ID `eu.w0x7ce.twindeck`. See [release notes](releases/v1.2.0.md) for supported formats and simulation limits.
